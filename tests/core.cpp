@@ -10,6 +10,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/calib3d.hpp>
+#include <openssl/evp.h>
 
 using namespace de;
 
@@ -81,11 +82,31 @@ static cv::Mat barcode(const std::string& text, ZXing::BarcodeFormat format, int
 
 static void alignment_cases(const Geometry& geometry) {
     for (const auto& type : geometry.types()) {
-        auto image = sheet(geometry, type);
-        auto aligned = align_page(image, geometry, type);
-        require(aligned.valid(), "alignment:" + type);
-        require(aligned.matched == static_cast<int>(geometry.markers(type).size()), "all_markers:" + type);
-        require(aligned.residual < 1, "residual:" + type);
+        const auto upright = sheet(geometry,type);
+        for (int angle = 0; angle < 4; ++angle) {
+            auto image = upright.clone();
+            cv::Point2f reference(700,1100), input = reference;
+            if (angle == 1) {
+                cv::rotate(image,image,cv::ROTATE_90_CLOCKWISE);
+                input = {static_cast<float>(upright.rows-1)-reference.y,reference.x};
+            }
+            if (angle == 2) {
+                cv::rotate(image,image,cv::ROTATE_180);
+                input = {static_cast<float>(upright.cols-1)-reference.x,static_cast<float>(upright.rows-1)-reference.y};
+            }
+            if (angle == 3) {
+                cv::rotate(image,image,cv::ROTATE_90_COUNTERCLOCKWISE);
+                input = {reference.y,static_cast<float>(upright.cols-1)-reference.x};
+            }
+            const auto context = type + ":" + std::to_string(angle*90);
+            auto aligned = align_page(image,geometry,type);
+            require(aligned.valid(),"alignment:" + context);
+            require(aligned.matched == static_cast<int>(geometry.markers(type).size()),"all_markers:" + context);
+            require(aligned.residual < 1,"residual:" + context);
+            std::vector<cv::Point2f> transformed;
+            cv::perspectiveTransform(std::vector<cv::Point2f>{input},transformed,aligned.matrix);
+            require(cv::norm(transformed[0]-reference) < 2,"upright_coordinates:" + context);
+        }
     }
     for (int missing : {0, 1, 2, 4}) for (int rotation : {0, 1, 2, 3}) {
         auto image = sheet(geometry, "blan1", missing);
@@ -483,6 +504,58 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     require(result.at("ready"),"manual_identity_validated_and_recognized");
 }
 
+static void orientation_cases(const Path& data, const Geometry& geometry, const Json& book) {
+    const auto folder = std::filesystem::current_path() / "test-orientation";
+    std::filesystem::remove_all(folder);
+    ensure_directory(folder);
+    std::vector<cv::Mat> images;
+    const std::string first = book[0], second = book[1];
+    const std::vector<std::pair<std::string,std::string>> sides{{second,"blan2"},{second,"tit3n"},{first,"tit3n"},{first,"blan2"}};
+    const std::array<int,4> rotations{cv::ROTATE_180,cv::ROTATE_90_CLOCKWISE,cv::ROTATE_180,cv::ROTATE_90_COUNTERCLOCKWISE};
+    Json state{{"work_id",work},{"anonymous_check",false},{"sheet_types",Json::object()}};
+    for (size_t i = 0; i < sides.size(); ++i) {
+        const auto& [code,type] = sides[i];
+        auto image = sheet(geometry,type);
+        const auto qr = barcode(qr_text(code,type),ZXing::BarcodeFormat::QRCode,315,315);
+        if (i != 2) qr.copyTo(image(cv::Rect(0,0,qr.cols,qr.rows)));
+        const auto linear = barcode(code,ZXing::BarcodeFormat::Code128,1000,120);
+        linear.copyTo(image(cv::Rect(600,70,linear.cols,linear.rows)));
+        cv::rotate(image,image,rotations[i]);
+        images.push_back(image);
+        state["sheet_types"][code] = {{"front","tit3n"},{"back","blan2"}};
+    }
+    require(cv::imwritemulti((folder / "mixed.tiff").string(),images),"mixed_orientation_tiff");
+    const auto result = process_session(folder / "mixed.tiff",folder / "session",data,state,work);
+    require(result.at("ready") && result.at("chains") == 2,"mixed_orientation_two_complete_chains");
+    const auto manifest = read_json(folder / "session" / "session.json");
+    for (size_t i = 0; i < sides.size(); ++i) {
+        const auto& record = manifest.at("pages")[i];
+        require(!record.contains("problem"),"mixed_orientation_no_page_error");
+        const auto& identity = record.at("identity");
+        require(identity.at("code").get<std::string>() == sides[i].first && identity.at("type").get<std::string>() == sides[i].second,"side_independent_of_position");
+        require(record.at("recognized_type").get<std::string>() == sides[i].second,"rotated_side_recognized");
+    }
+    require(manifest.at("pages")[2].at("identity").at("source") == "barcode+backend+complement","rotated_missing_qr_recovered_without_parity");
+    const auto prepared = make_outbox(folder / "session",geometry,state,Json::object());
+    require(prepared.at("ready") && prepared.at("first") == 2,"mixed_orientation_outbox");
+    const auto outbox = read_json(folder / "session" / "outbox.json");
+    for (const auto& entry : outbox.at("first").at("entries")) {
+        const auto code = entry.at("titul_code").get<std::string>();
+        const auto encoded = entry.at("scan_pdf_base64").get<std::string>();
+        std::string pdf(encoded.size()*3/4+3,'\0');
+        int length = EVP_DecodeBlock(reinterpret_cast<unsigned char*>(pdf.data()),reinterpret_cast<const unsigned char*>(encoded.data()),static_cast<int>(encoded.size()));
+        require(length >= 0,"mixed_orientation_pdf_base64");
+        for (auto it = encoded.rbegin(); it != encoded.rend() && *it == '='; ++it) --length;
+        pdf.resize(static_cast<size_t>(length));
+        const auto path = folder / (code + ".pdf"); write_bytes(path,pdf);
+        const auto roundtrip = folder / ("roundtrip-" + code);
+        require(process_session(path,roundtrip,data,state,work).at("ready"),"mixed_orientation_pdf_roundtrip");
+        const auto pages = read_json(roundtrip / "session.json").at("pages");
+        require(pages.size() == 2 && pages[0].at("identity").at("type") == "tit3n" && pages[1].at("identity").at("type") == "blan2","pdf_front_before_back");
+        for (const auto& record : pages) require(record.at("identity").at("code").get<std::string>() == code,"pdf_sides_belong_to_same_sheet");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc < 2 || argc > 3) return 2;
@@ -498,6 +571,7 @@ int main(int argc, char** argv) {
         if (mode == "all" || mode == "protocol") { protocol_cases(data,geometry,book); std::cout << "protocol passed\n"; }
         if (mode == "all" || mode == "models") { model_cases(data); std::cout << "models passed\n"; }
         if (mode == "all" || mode == "session") { session_cases(data,geometry,book[0]); std::cout << "session passed\n"; }
+        if (mode == "all" || mode == "orientation") { orientation_cases(data,geometry,book); std::cout << "orientation passed\n"; }
         if (mode == "scanner") { scanner_cases(data); std::cout << "scanner passed\n"; }
         require(base64({0,1,2,3}) == "AAECAw==","base64");
         const auto pdf = image_pdf({sheet(geometry,"blan1")},"blan1");
