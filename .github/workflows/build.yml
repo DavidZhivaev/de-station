@@ -13,13 +13,14 @@ jobs:
         shell: bash
         env:
           CHECK_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          LC_ALL: C.UTF-8
         run: |
           test -z "$(find . -path ./.git -prune -o -type f -name '*.py' -print)"
           test "$(find . -path ./.git -prune -o -type f -iname '*.md' -print)" = './README.md'
           if sed -E 's/"([^"\\]|\\.)*"//g' include/* src/* tests/* | grep -En '//|/\*|\*/'; then exit 1; fi
           message="$(git show -s --format=%B "$CHECK_COMMIT")"
           [[ "$message" != *$'\n'* ]]
-          [[ "$message" =~ ^[a-z]+:\ [А-Яа-яЁё] ]]
+          [[ "$message" =~ ^[a-z]+:\ [АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя] ]]
           read -ra words <<< "$message"
           test "${#words[@]}" -le 7
       - name: Сборка, тесты и установка
