@@ -1,0 +1,3194 @@
+[
+  {
+    "os": "astra",
+    "options": [
+      {
+        "name": "AVISION AD120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION Avision_u230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U+",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "AVISION AV332",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD335WN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AD340GN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD340GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD345GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GWN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GL",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "Brother ADS-2400N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother ADS-2800W",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(left aligned)"
+        }
+      },
+      {
+        "name": "Brother DCP-L2500D",
+        "options": {
+          "resolution": "300dpi",
+          "source": "FlatBed",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother DCP-L2540DN",
+        "options": {
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother DCP-L2551DN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DW",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(centrally aligned)"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DN",
+        "options": {
+          "mode": "True gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Brother DCP-L5500DN",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "CANON DR-C130",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "CANON DR-M140",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON DR-M160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON P215-II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "-l": "0",
+          "-t": "0",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON DR-C225",
+        "options": {
+          "mode": "Black & White",
+          "resolution": "300dpi",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DR-C230",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "Canon dr-m260",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "Deskew": "yes"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF230 Series",
+        "options": {
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF420 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF440 Series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF450 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF460 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon CANON DR-2010C",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Epson DS-310",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF FRONT",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Epson DS-410",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "ISO/A4/Portrait",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770II",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-780N",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "Auto Detect"
+        }
+      },
+      {
+        "name": "EPSON DS-860",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-870",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "EPSON DS-1630",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "FUJITSU fi-6800dj",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-height": "297",
+          "page-width": "210",
+          "contrast": "80",
+          "brightness": "80"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M232-M237",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M426fdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429 all-in-one",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_MFP_4103",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_2000_s2",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_3000_s3",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard ScanJet_Pro_3000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Flow_5000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "KODAK E1000",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Katusha M130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "KATUSHA M247",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "Paper size": "A4"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2040dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2135dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2235dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2530dn",
+        "options": {
+          "resolution": "300"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2540dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2735dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2338adw",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2442adwe",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MX410de",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Pantum CM1100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDN series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum_BM5200ADN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6500-series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6550NW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M6550W series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "215",
+          "-y": "300"
+        }
+      },
+      {
+        "name": "Pantum M6600NW series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6800FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DN series",
+        "options": {
+          "mode": "Monochrome",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M7300FDW",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Plustek PS188",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Plustek PT2160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "SP1120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no"
+        }
+      },
+      {
+        "name": "SP1120N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "SP1125N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "width": "210",
+          "height": "297"
+        }
+      },
+      {
+        "name": "SP1130N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7030",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "brightness": "20"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "WSD Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "WSD Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Xerox B215",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex",
+          "page-format": "A4"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315 on USB",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3335",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3345",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      }
+    ]
+  },
+  {
+    "os": "alt",
+    "options": [
+      {
+        "name": "AVISION AD120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION Avision_u230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U+",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "AVISION AV332",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD335WN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AD340GN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD340GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD345GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GWN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GL",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "Brother ADS-2400N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother ADS-2800W",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(left aligned)"
+        }
+      },
+      {
+        "name": "Brother DCP-L2500D",
+        "options": {
+          "resolution": "300dpi",
+          "source": "FlatBed",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother DCP-L2540DN",
+        "options": {
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother DCP-L2551DN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DW",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(centrally aligned)"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DN",
+        "options": {
+          "mode": "True gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Brother DCP-L5500DN",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "CANON DR-C130",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "CANON DR-M140",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON DR-M160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON P215-II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "-l": "0",
+          "-t": "0",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON DR-C225",
+        "options": {
+          "mode": "Black & White",
+          "resolution": "300dpi",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DR-C230",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "Canon dr-m260",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "Deskew": "yes"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF230 Series",
+        "options": {
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF420 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF440 Series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF450 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF460 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon CANON DR-2010C",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Epson DS-310",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF FRONT",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Epson DS-410",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "ISO/A4/Portrait",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770II",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-780N",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "Auto Detect"
+        }
+      },
+      {
+        "name": "EPSON DS-860",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-870",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "EPSON DS-1630",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "FUJITSU fi-6800dj",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-height": "297",
+          "page-width": "210",
+          "contrast": "80",
+          "brightness": "80"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M232-M237",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M426fdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429 all-in-one",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_MFP_4103",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_2000_s2",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_3000_s3",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard ScanJet_Pro_3000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Flow_5000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "KODAK E1000",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Katusha M130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "KATUSHA M247",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "Paper size": "A4"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2040dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2135dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2235dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2530dn",
+        "options": {
+          "resolution": "300"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2540dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2735dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2338adw",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2442adwe",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MX410de",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Pantum CM1100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDN series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum_BM5200ADN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6500-series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6550NW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M6550W series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "215",
+          "-y": "300"
+        }
+      },
+      {
+        "name": "Pantum M6600NW series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6800FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DN series",
+        "options": {
+          "mode": "Monochrome",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M7300FDW",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Plustek PS188",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Plustek PT2160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "SP1120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no"
+        }
+      },
+      {
+        "name": "SP1120N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "SP1125N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "width": "210",
+          "height": "297"
+        }
+      },
+      {
+        "name": "SP1130N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7030",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "brightness": "20"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "WSD Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "WSD Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Xerox B215",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex",
+          "page-format": "A4"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315 on USB",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3335",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3345",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      }
+    ]
+  },
+  {
+    "os": "rosa",
+    "options": [
+      {
+        "name": "AVISION AD120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD230U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION Avision_u230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD240U+",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "AVISION AV332",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AV332U",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD335WN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision, Inc. AD340GN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "AVISION AD340GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Avision AD345GN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GWN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "AVISION AD345GL",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front"
+        }
+      },
+      {
+        "name": "Brother ADS-2400N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother ADS-2800W",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(left aligned)"
+        }
+      },
+      {
+        "name": "Brother DCP-L2500D",
+        "options": {
+          "resolution": "300dpi",
+          "source": "FlatBed",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Brother DCP-L2540DN",
+        "options": {
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother DCP-L2551DN",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DW",
+        "options": {
+          "mode": "true gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm",
+          "source": "Automatic Document Feeder(centrally aligned)"
+        }
+      },
+      {
+        "name": "Brother MFC-L2700DN",
+        "options": {
+          "mode": "True gray",
+          "resolution": "300dpi",
+          "-x": "210",
+          "-y": "297",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Brother DCP-L5500DN",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "CANON DR-C130",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "CANON DR-M140",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON DR-M160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "swdeskew": "yes",
+          "page-height": "300"
+        }
+      },
+      {
+        "name": "CANON P215-II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "-l": "0",
+          "-t": "0",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON DR-C225",
+        "options": {
+          "mode": "Black & White",
+          "resolution": "300dpi",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC230",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DR-C230",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "CANON DRC240",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "deskew": "yes",
+          "Size": "A4"
+        }
+      },
+      {
+        "name": "Canon dr-m260",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "Deskew": "yes"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF230 Series",
+        "options": {
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF420 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "CANON Canon i-SENSYS MF440 Series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF450 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Canon MF460 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "CANON Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A multi-function peripheral",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon imageRUNNER 1133A",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Canon CANON DR-2010C",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Epson DS-310",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF FRONT",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Epson DS-410",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-530II",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "ISO/A4/Portrait",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-770II",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-780N",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi",
+          "scan-area": "Auto Detect"
+        }
+      },
+      {
+        "name": "EPSON DS-860",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "EPSON DS-870",
+        "options": {
+          "mode": "Grayscale",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "EPSON DS-1630",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "FUJITSU fi-6800dj",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "page-height": "297",
+          "page-width": "210",
+          "contrast": "80",
+          "brightness": "80"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M232-M237",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_MFP_M426fdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429 all-in-one",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_M428f-M429f",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_LaserJet_Pro_MFP_4103",
+        "options": {
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_2000_s2",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Pro_3000_s3",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard ScanJet_Pro_3000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210.0mm",
+          "-y": "297.0mm"
+        }
+      },
+      {
+        "name": "Hewlett-Packard HP_ScanJet_Flow_5000_s4",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "KODAK E1000",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "page-width": "210",
+          "page-height": "297"
+        }
+      },
+      {
+        "name": "Katusha M130",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "KATUSHA M247",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "Paper size": "A4"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2040dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2135dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2235dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2530dn",
+        "options": {
+          "resolution": "300"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2540dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M2735dn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2338adw",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MB2442adwe",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "brightness": "3"
+        }
+      },
+      {
+        "name": "Lexmark Lexmark MX410de",
+        "options": {
+          "mode": "8-bit Grayscale",
+          "scan-resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "Pantum CM1100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADN series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100ADW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum BM5100FDN series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum_BM5200ADN",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6500-series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6550NW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M6550W series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "215",
+          "-y": "300"
+        }
+      },
+      {
+        "name": "Pantum M6600NW series",
+        "options": {
+          "mode": "Gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M6800FDW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DW series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder"
+        }
+      },
+      {
+        "name": "Pantum M7100DN series",
+        "options": {
+          "mode": "Monochrome",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Pantum M7300FDW",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "Automatic Document Feeder",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "Plustek PS188",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Plustek PT2160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "paper-size": "A4",
+          "auto-deskew": "yes",
+          "brightness": "40"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung Electronics Co., Ltd. K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Samsung K2200",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "SP1120",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no"
+        }
+      },
+      {
+        "name": "SP1120N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "page-auto": "no",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "SP1125N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "adf-front",
+          "width": "210",
+          "height": "297"
+        }
+      },
+      {
+        "name": "SP1130N",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7030",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "FUJITSU fi-7160",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF Front",
+          "brightness": "20"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet MFP M227sdn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF"
+        }
+      },
+      {
+        "name": "WSD HP LaserJet Pro M428-M429",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF",
+          "-x": "210mm",
+          "-y": "297mm"
+        }
+      },
+      {
+        "name": "WSD Kyocera ECOSYS M4125idn",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      },
+      {
+        "name": "WSD Samsung Electronics Co., Ltd. K2200 Series",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex"
+        }
+      },
+      {
+        "name": "Xerox B215",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi",
+          "doc-source": "ADF Simplex",
+          "page-format": "A4"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315 on USB",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "XEROX WorkCentre 3315",
+        "options": {
+          "mode": "Grayscale - 256 Levels",
+          "resolution": "300dpi"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3335",
+        "options": {
+          "mode": "gray",
+          "resolution": "300",
+          "source": "ADF",
+          "-x": "210",
+          "-y": "297"
+        }
+      },
+      {
+        "name": "Xerox Xerox WorkCentre 3345",
+        "options": {
+          "mode": "gray",
+          "resolution": "300dpi",
+          "source": "ADF"
+        }
+      }
+    ]
+  }
+]

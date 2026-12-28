@@ -1,0 +1,242 @@
+#include "station.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <random>
+#include <sstream>
+#include <thread>
+#include <ctime>
+#include <iomanip>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+namespace {
+using namespace de;
+
+std::string environment(const char* name, const std::string& fallback = "") {
+    const auto* value = std::getenv(name);
+    return value ? value : fallback;
+}
+
+bool uuid(const std::string& text) {
+    if (text.size() != 36) return false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) { if (text[i] != '-') return false; }
+        else if (!std::isxdigit(static_cast<unsigned char>(text[i]))) return false;
+    }
+    return true;
+}
+
+std::string work_id(const std::string& value) {
+    if (!uuid(value)) throw std::runtime_error("Нужен UUID работы");
+    return value;
+}
+
+Path data_directory(const char* executable) {
+    const auto custom = environment("DE_DATA");
+    if (!custom.empty()) return custom;
+    const auto binary = std::filesystem::canonical(executable).parent_path();
+    for (const auto& folder : {binary / ".." / "data", binary / ".." / "share" / "de-station", Path("data")})
+        if (std::filesystem::exists(folder / "geometry.json")) return std::filesystem::canonical(folder);
+    throw std::runtime_error("Не найдены данные станции; задайте DE_DATA");
+}
+
+std::string backend_url() { return environment("DE_BACKEND", "https://ex.1580.ru/api"); }
+
+void check_auth_deadline(const Path& path, const Json& stored) {
+    if (!stored.contains("session_expires_at") || !stored.at("session_expires_at").is_string()) return;
+    const auto deadline = stored.at("session_expires_at").get<std::string>();
+    std::tm parsed{};
+    std::istringstream input(deadline.substr(0,19)); input >> std::get_time(&parsed,"%Y-%m-%dT%H:%M:%S");
+    if (input.fail()) throw std::runtime_error("Неверный срок входа");
+    if (std::time(nullptr) >= timegm(&parsed)) {
+        std::filesystem::remove(path); throw std::runtime_error("Срок входа истёк; войдите снова");
+    }
+}
+
+std::string token() {
+    const auto direct = environment("DE_TOKEN");
+    if (!direct.empty()) return direct;
+    const auto path = environment("DE_AUTH");
+    if (path.empty()) return "";
+    const auto stored = read_json(path);
+    check_auth_deadline(path,stored);
+    return stored.value("access_token", "");
+}
+
+Backend backend() {
+    if (token().empty()) throw std::runtime_error("Нужен вход: задайте DE_AUTH или DE_TOKEN");
+    return Backend(backend_url(), token());
+}
+
+Json automatic_scanner_options(Scanner& scanner, const std::string& device, const Path& data) {
+    std::string name;
+    for (const auto& entry : scanner.devices()) if (entry.at("name") == device)
+        name = entry.at("vendor").get<std::string>() + " " + entry.at("model").get<std::string>();
+    const auto catalog = read_json(data / "scanners.json");
+    auto profile = scanner_profile(catalog, environment("DE_SCANNER_OS","rosa"), name);
+    if (profile.empty()) for (const auto& system : catalog) {
+        profile = scanner_profile(catalog, system.at("os"), name);
+        if (!profile.empty()) break;
+    }
+    const auto descriptors = scanner.options(device);
+    std::set<std::string> available;
+    for (const auto& option : descriptors)
+        if (option.at("active").get<bool>() && option.at("settable").get<bool>()) available.insert(option.at("name"));
+    static const std::map<std::string,std::string> aliases{{"-x","br-x"},{"-y","br-y"},{"-l","tl-x"},{"-t","tl-y"}};
+    Json options = Json::object();
+    for (auto it = profile.begin(); it != profile.end(); ++it) {
+        const auto key = aliases.contains(it.key()) ? aliases.at(it.key()) : it.key();
+        if (available.contains(key) && key != "br-x" && key != "br-y" && key != "tl-x" && key != "tl-y" && key != "page-width" && key != "page-height") options[key] = it.value();
+    }
+    options.erase("source"); options.erase("mode"); options.erase("resolution");
+    if (available.contains("resolution")) options["resolution"] = 300;
+    for (const auto& option : descriptors) {
+        const auto key = option.at("name").get<std::string>();
+        if (!available.contains(key)) continue;
+        if (key == "mode" && option.contains("values")) {
+            bool chosen = false;
+            for (const auto& desired : {"Gray","gray","Grayscale","True gray","true gray","Black & White","Lineart"}) {
+                for (const auto& value : option.at("values")) if (value == desired) { options[key] = value; chosen = true; break; }
+                if (chosen) break;
+            }
+        }
+        if (key == "source" && option.contains("values")) {
+            for (const auto& value : option.at("values")) {
+                auto text = value.get<std::string>();
+                std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+                if (text.find("duplex") != std::string::npos) { options[key] = value; break; }
+            }
+        }
+        if (key == "duplex" && option.at("type") == 0) options[key] = true;
+    }
+    return options;
+}
+
+void refresh_auth() {
+    if (!environment("DE_TOKEN").empty() || environment("DE_AUTH").empty()) return;
+    const auto path = Path(environment("DE_AUTH"));
+    auto stored = read_json(path);
+    check_auth_deadline(path,stored);
+    Backend connection(backend_url(), "");
+    Json updated;
+    try {
+        updated = connection.request("POST", "/auth/refresh", {{"refresh_token",stored.at("refresh_token")},
+            {"access_token",stored.at("access_token")},{"device_fingerprint",stored.at("device_fingerprint")}});
+    } catch (const ApiError& error) {
+        if (error.status == 401 || error.status == 403) std::filesystem::remove(path);
+        throw;
+    }
+    for (auto it = updated.begin(); it != updated.end(); ++it) stored[it.key()] = it.value();
+    write_json(path, stored);
+}
+
+Json prepare(const Path& session, const Path& data, bool offline) {
+    if (offline) return prepare_session(session,data);
+    auto connection = backend();
+    return prepare_session(session,data,&connection);
+}
+
+Json submit(const Path& session, const Path& data) {
+    if (!std::filesystem::exists(session / "attempt.json")) {
+        const auto prepared = prepare(session,data,false);
+        if (!prepared.at("ready").get<bool>()) return prepared;
+    }
+    auto connection = backend();
+    return deliver_session(session,connection);
+}
+
+void help() {
+    std::cout << "de-station — обработка экзаменационных бланков\n"
+              << "  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
+              << "  scan <сканер> <каталог> <число сторон> [настройки.json]\n"
+              << "  login <auth.json>\n  refresh\n  logout\n  state <UUID> <state.json>\n"
+              << "  process <файл или каталог> <сеанс> [UUID] [state.json]\n"
+              << "  identify <сеанс> <страница> <тип> <номер>\n  correct <сеанс> <страница> <поле> <индекс с нуля> <символ>\n  pending\n  resume <сеанс или каталог сканов>\n  prepare <сеанс> [offline]\n  submit <сеанс>\n  printers\n  print-options <принтер>\n  print <принтер> <PDF> [настройки.json]\n  print-jobs <принтер>\n  cancel-print <принтер> <номер>\n"
+              << "DE_DATA — каталог данных; DE_AUTH — файл входа; DE_TOKEN — готовый токен.\n"
+              << "Для login нужны DE_LOGIN и DE_PASSWORD. DE_BACKEND задаёт HTTPS API.\n";
+}
+}
+
+int main(int argc, char** argv) {
+    using namespace de;
+    try {
+        cv::setNumThreads(static_cast<int>(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u)));
+        if (argc < 2 || std::string(argv[1]) == "help" || std::string(argv[1]) == "--help") { help(); return 0; }
+        const std::string command = argv[1];
+        recover_sessions();
+        const auto data = data_directory(argv[0]);
+        Json result;
+        if (command == "profiles" && argc == 2) {
+            result = Scanner().devices();
+        } else if (command == "identify" && argc == 6) result = identify_page(argv[2],data,argv[3],argv[4],argv[5]);
+        else if (command == "correct" && argc == 7) result = correct_symbol(argv[2],data,argv[3],argv[4],static_cast<size_t>(std::stoul(argv[5])),argv[6]);
+        else if (command == "pending" && argc == 2) result = pending_sessions();
+        else if (command == "resume" && argc == 3) {
+            std::unique_ptr<Backend> connection;
+            if (!token().empty()) { refresh_auth(); connection = std::make_unique<Backend>(backend()); }
+            result = resume_session(argv[2],data,connection.get());
+        }
+        else if (command == "resources" && argc == 2) result = resources().json();
+        else if (command == "diagnostics" && argc == 2) result = Scanner().devices(true);
+        else if (command == "printers" && argc == 2) result = printers();
+        else if (command == "print-options" && argc == 3) result = print_options(argv[2]);
+        else if (command == "print" && argc >= 4 && argc <= 5) result = print_document(argv[2],argv[3],argc == 5 ? read_json(argv[4]) : Json::object());
+        else if (command == "print-jobs" && argc == 3) result = print_jobs(argv[2]);
+        else if (command == "cancel-print" && argc == 4) { cancel_print(argv[2],std::stoi(argv[3])); result = {{"cancelled",true}}; }
+        else if (command == "devices" && argc == 2) result = Scanner().devices();
+        else if (command == "options" && argc == 3) result = Scanner().options(argv[2]);
+        else if (command == "scan" && argc >= 5 && argc <= 6) {
+            Scanner scanner;
+            Json options = argc == 6 ? read_json(argv[5]) : automatic_scanner_options(scanner,argv[2],data);
+            result = scanner.scan(argv[2], options, argv[3], std::stoi(argv[4]));
+        } else if (command == "login" && argc == 3) {
+            const auto login = environment("DE_LOGIN"), password = environment("DE_PASSWORD");
+            if (login.empty() || password.empty()) throw std::runtime_error("Для входа задайте DE_LOGIN и DE_PASSWORD");
+            std::random_device random;
+            std::ostringstream fingerprint;
+            for (int i = 0; i < 8; ++i) fingerprint << std::hex << random();
+            const auto device = fingerprint.str();
+            Backend connection(backend_url(), "");
+            std::array<char, 256> host{};
+            gethostname(host.data(), host.size() - 1);
+            auto auth = connection.request("POST", "/auth/login", {{"login", login}, {"password", password},
+                {"client_type", "station"}, {"device_fingerprint", device}, {"device_name", std::string(host.data())}});
+            auth["device_fingerprint"] = device;
+            write_json(argv[2], auth);
+            result = {{"authenticated", true}, {"file", std::filesystem::absolute(argv[2]).string()}};
+        } else if (command == "refresh" && argc == 2) { refresh_auth(); result = {{"refreshed", true}}; }
+        else if (command == "logout" && argc == 2) {
+            const auto path = environment("DE_AUTH");
+            if (path.empty()) throw std::runtime_error("Задайте DE_AUTH");
+            auto auth = read_json(path);
+            backend().request("POST", "/auth/logout", {{"refresh_token", auth.at("refresh_token")}});
+            std::filesystem::remove(path); result = {{"logged_out", true}};
+        } else if (command == "state" && argc == 4) {
+            refresh_auth(); result = backend().request("GET", "/works/" + work_id(argv[2]) + "/scan-state");
+            write_json(argv[3], result); result = {{"saved", std::filesystem::absolute(argv[3]).string()}};
+        } else if (command == "process" && argc >= 4 && argc <= 6) {
+            const auto work = argc >= 5 ? work_id(argv[4]) : "";
+            const auto state = argc == 6 ? read_json(argv[5]) : Json::object();
+            std::unique_ptr<Backend> connection;
+            if (argc < 6 && !token().empty()) {
+                try { refresh_auth(); } catch (const std::exception&) { std::cerr << "Сессия входа не обновилась; обработка сканов продолжается\n"; }
+                connection = std::make_unique<Backend>(backend());
+            }
+            result = process_session(argv[2], argv[3], data, state, work, connection.get());
+        } else if (command == "prepare" && (argc == 3 || (argc == 4 && std::string(argv[3]) == "offline"))) {
+            if (argc == 3) refresh_auth();
+            result = prepare(argv[2], data, argc == 4);
+        } else if (command == "submit" && argc == 3) { refresh_auth(); result = submit(argv[2], data); }
+        else { help(); return 2; }
+        std::cout << result.dump(2) << '\n';
+        return !result.is_object() || result.value("ready", true) ? 0 : 3;
+    } catch (const std::exception& error) {
+        std::cerr << Json{{"error", error.what()}}.dump() << '\n'; return 1;
+    }
+}

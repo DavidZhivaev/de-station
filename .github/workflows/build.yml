@@ -1,0 +1,29 @@
+name: Проверка
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Зависимости
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ make
+      - name: Правила исходников
+        shell: bash
+        env:
+          CHECK_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test -z "$(find . -path ./.git -prune -o -type f -name '*.py' -print)"
+          test "$(find . -path ./.git -prune -o -type f -iname '*.md' -print)" = './README.md'
+          if sed -E 's/"([^"\\]|\\.)*"//g' include/* src/* tests/* | grep -En '//|/\*|\*/'; then exit 1; fi
+          message="$(git show -s --format=%B "$CHECK_COMMIT")"
+          [[ "$message" != *$'\n'* ]]
+          [[ "$message" =~ ^[a-z]+:\ [А-Яа-яЁё] ]]
+          read -ra words <<< "$message"
+          test "${#words[@]}" -le 7
+      - name: Сборка, тесты и установка
+        run: ./install.sh --prefix "$RUNNER_TEMP/de-station" --bin-dir "$RUNNER_TEMP/de-station-bin"
+      - name: Запуск
+        run: |
+          "$RUNNER_TEMP/de-station-bin/de-station" --help
