@@ -24,7 +24,14 @@ jobs:
           read -ra words <<< "$message"
           test "${#words[@]}" -le 7
       - name: Сборка, тесты и установка
-        run: ./install.sh --prefix "$RUNNER_TEMP/de-station" --bin-dir "$RUNNER_TEMP/de-station-bin"
+        run: |
+          set +e
+          ./install.sh --prefix "$RUNNER_TEMP/de-station" --bin-dir "$RUNNER_TEMP/de-station-bin" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          status=${PIPESTATUS[0]}
+          if [[ "$status" != 0 ]]; then
+            while IFS= read -r line; do printf '::error::%s\n' "$line"; done < <(grep -E 'error:|undefined reference|cannot find|not found|No such file|FAILED|Error' "$RUNNER_TEMP/build.log" | head -12)
+          fi
+          exit "$status"
       - name: Запуск
         run: |
           "$RUNNER_TEMP/de-station-bin/de-station" --help
