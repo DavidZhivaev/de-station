@@ -22,6 +22,7 @@ add_library(station src/common.cpp src/runtime.cpp src/geometry.cpp src/codes.cp
 target_include_directories(station PUBLIC include)
 target_link_libraries(station PUBLIC Threads::Threads)
 if(DE_SDK)
+  target_compile_definitions(station PUBLIC _GLIBCXX_USE_CXX11_ABI=0)
   target_include_directories(station SYSTEM PUBLIC "${DE_SDK}/include" "${DE_SDK}/include/opencv4" "${DE_SDK}/include/pdfium")
   foreach(name opencv_imgcodecs opencv_video opencv_objdetect opencv_calib3d opencv_dnn opencv_imgproc opencv_core opencv_features2d opencv_flann curl sane zbar pdfium ZXing crypto cups)
     find_library(de_library_${name} NAMES ${name} PATHS "${DE_SDK}/lib" NO_DEFAULT_PATH REQUIRED)
