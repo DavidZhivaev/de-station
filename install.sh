@@ -47,6 +47,16 @@ if ! command -v cmake >/dev/null || ! command -v g++ >/dev/null || ! command -v 
   else printf '%s\n' 'Установите CMake 3.20+, g++ с C++20 и make, затем повторите запуск.' >&2; exit 1;
   fi
 fi
+if [[ ! -r /etc/ssl/certs/ca-certificates.crt && ! -r /etc/pki/tls/certs/ca-bundle.crt && ! -r /etc/ssl/ca-bundle.pem ]]; then
+  printf '%s\n' 'Устанавливаю системные сертификаты HTTPS.'
+  if command -v apt-get >/dev/null; then
+    run_root apt-get update
+    run_root apt-get install -y --no-install-recommends ca-certificates
+  elif command -v dnf >/dev/null; then
+    run_root dnf install -y --setopt=install_weak_deps=False ca-certificates
+  else printf '%s\n' 'Не найдено системное хранилище сертификатов HTTPS.' >&2; exit 1;
+  fi
+fi
 if [[ ! -x /usr/sbin/cupsd ]] && ! command -v cupsd >/dev/null; then
   printf '%s\n' 'Устанавливаю службу печати.'
   if command -v apt-get >/dev/null; then

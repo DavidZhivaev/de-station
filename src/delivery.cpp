@@ -91,8 +91,8 @@ static std::string batch_id() {
 }
 
 static void verify_receipt(const Json& response, const Json& item, const std::string& work) {
-    if (response.value("batch_id","") != item.at("id") || response.value("work_id","") != work ||
-        response.value("phase","") != item.at("phase") || response.value("request_sha256","") != item.at("sha256"))
+    if (response.value("batch_id","") != item.at("id").get<std::string>() || response.value("work_id","") != work ||
+        response.value("phase","") != item.at("phase").get<std::string>() || response.value("request_sha256","") != item.at("sha256").get<std::string>())
         throw std::runtime_error("Квитанция сервера не совпала с отправленным пакетом");
     if (response.value("status","") != "committed" && response.value("status","") != "review")
         throw std::runtime_error("Сервер ещё не подтвердил сохранение пакета");
@@ -101,12 +101,12 @@ static void verify_receipt(const Json& response, const Json& item, const std::st
             throw std::runtime_error("Неполная квитанция сохранённых файлов");
     if (response.at("status") == "committed") {
         const auto actual = response.at("response").value("processed",0ULL);
-        if (item.contains("expected_processed") && actual != item.at("expected_processed")) throw std::runtime_error("Сервер принял не все результаты пакета");
+        if (item.contains("expected_processed") && actual != item.at("expected_processed").get<unsigned long long>()) throw std::runtime_error("Сервер принял не все результаты пакета");
         std::map<std::string,std::string> files;
         for (const auto& file : response.at("files")) files[file.at("path")] = file.at("sha256");
         const auto expected = item.value("expected_files",Json::object());
         for (auto it = expected.begin(); it != expected.end(); ++it)
-            if (!files.contains(it.key()) || files.at(it.key()) != it.value()) throw std::runtime_error("Хеш сохранённого PDF не совпал с отправленным");
+            if (!files.contains(it.key()) || files.at(it.key()) != it.value().get<std::string>()) throw std::runtime_error("Хеш сохранённого PDF не совпал с отправленным");
     }
 
 }
@@ -132,7 +132,7 @@ Json cleanup_session(const Path& directory) {
         if (flock(fd,LOCK_EX|LOCK_NB) != 0) throw std::runtime_error("Исходные сканы ещё используются; очистка будет повторена");
         auto journal = read_json(journal_path);
         if (journal.value("application","") != "de-station") continue;
-        if (std::filesystem::exists(file) && file_digest(file) != source.at("sha256")) continue;
+        if (std::filesystem::exists(file) && file_digest(file) != source.at("sha256").get<std::string>()) continue;
         auto& files = journal["files"];
         bool listed = false;
         for (const auto& name : files) if (std::filesystem::weakly_canonical(name.get<std::string>()) == std::filesystem::weakly_canonical(file)) listed = true;
@@ -254,7 +254,7 @@ Json deliver_session(const Path& directory, Backend& connection) {
         catch (const ApiError& error) { if (error.status != 404) throw; }
         if (!found) {
             const auto payload = read_json(directory / "pending" / (item.at("id").get<std::string>() + ".json"));
-            if (digest(payload.dump()) != item.at("sha256")) throw std::runtime_error("Изменились данные сохранённого пакета");
+            if (digest(payload.dump()) != item.at("sha256").get<std::string>()) throw std::runtime_error("Изменились данные сохранённого пакета");
             if (item.at("phase") == "second" && !payload.at("entries").empty()) {
                 const auto state = connection.request("GET","/works/" + work + "/scan-state");
                 for (const auto& entry : payload.at("entries")) {
