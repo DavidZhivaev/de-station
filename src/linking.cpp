@@ -104,6 +104,16 @@ std::vector<double> assignment_margins(const std::vector<std::vector<double>>& c
     return margins;
 }
 
+static bool compatible_digits(const Field& cells, const std::string& code) {
+    if (cells.size() != code.size()) return false;
+    for (size_t i = 0; i < cells.size(); ++i) {
+        const auto& cell = cells[i];
+        if (!cell.empty && !cell.filled && cell.probability(code.substr(i,1)) < 0.02 &&
+            cell.probability(cell.value()) > 0.85) return false;
+    }
+    return true;
+}
+
 static int evidence(const Field& cells) {
     return static_cast<int>(std::count_if(cells.begin(), cells.end(), [](const auto& c) {
         return !c.empty && !c.filled && !c.probs.empty();
@@ -135,14 +145,14 @@ struct Node {
 
 Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const Json& codebook,
                 const Json& reserve, const Json& state) {
-    const auto all_codes = codebook.get<std::vector<std::string>>();
-    const std::set<std::string> valid(all_codes.begin(), all_codes.end());
+    auto all_codes = codebook.get<std::vector<std::string>>();
+    if (!std::is_sorted(all_codes.begin(),all_codes.end())) std::sort(all_codes.begin(),all_codes.end());
     std::map<std::string, Node> nodes;
     Json problems = Json::array();
     std::string work = state.value("work_id", "");
     for (const auto& page : pages) {
         const auto& id = page.identity;
-        if (!id.valid() || !valid.contains(id.code) || (!work.empty() && id.work != work)) {
+        if (!id.valid() || !std::binary_search(all_codes.begin(),all_codes.end(),id.code) || (!work.empty() && id.work != work)) {
             problems.push_back({{"code", id.code}, {"reason", "invalid_identity"}}); continue;
         }
         if (work.empty()) work = id.work;
@@ -156,19 +166,14 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         node.title |= geometry.title(id.type);
     }
     std::vector<Node*> ordered;
-    std::vector<std::string> scanned_codes;
     std::set<std::string> scanned;
-    for (auto& [code, node] : nodes) { ordered.push_back(&node); scanned_codes.push_back(code); scanned.insert(code); }
+    for (auto& [code, node] : nodes) { ordered.push_back(&node); scanned.insert(code); }
     struct Reference { Node* source; Field cells; bool reserve; bool via_last; std::vector<Ranked> ranked; };
     std::vector<Reference> references;
     std::map<std::string, std::string> links;
     Json decisions = Json::object();
     std::vector<std::string> reserve_codes;
     std::map<std::string, std::string> reverse;
-    for (auto it = reserve.begin(); it != reserve.end(); ++it) {
-        const auto value = it.value().get<std::string>();
-        reserve_codes.push_back(value); reverse[value] = it.key();
-    }
     for (auto* node : ordered) {
         if (node->duplicate || !node->front) continue;
         const auto& next = node->front->field("next");
@@ -186,25 +191,41 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         if (!override && node->title && evidence(next) < 9) {
             const auto count = integer(node->front->field("count"),0.9);
             const auto& last = node->front->field("last");
-            if (count && *count == 1 && evidence(last) >= 11) {
-                const auto ranked_last = rank_codes(last,all_codes,2);
-                if (ranked_last.size() == 2 && ranked_last[0].score > -0.65 && ranked_last[0].score-ranked_last[1].score > 0.25) {
-                    bool compatible = next.size() == ranked_last[0].code.size();
-                    for (size_t i = 0; compatible && i < next.size(); ++i) {
-                        const auto& cell = next[i];
-                        if (!cell.empty && !cell.filled && cell.probability(cell.value()) > 0.85 && cell.probability(ranked_last[0].code.substr(i,1)) < 0.02)
-                            compatible = false;
+            if (count && *count == 1 && last.size() == 13 && next.size() == last.size()) {
+                auto combined = last;
+                if (evidence(last) < 11) {
+                    int agreement = 0;
+                    for (size_t i = 0; i < next.size(); ++i) {
+                        const auto digit = next[i].value();
+                        if (digit.empty() || next[i].probability(digit) < 0.9) continue;
+                        if (last[i].empty && !last[i].filled) combined[i] = next[i];
+                        else if (last[i].probability(digit) >= 0.9) ++agreement;
                     }
-                    if (compatible) { cells = last; via_last = true; }
+                    if (agreement < 3 || evidence(combined) < 12) combined.clear();
+                }
+                const auto ranked_last = rank_codes(combined,all_codes,2);
+                if (ranked_last.size() == 2 && ranked_last[0].score > -0.65 && ranked_last[0].score-ranked_last[1].score > 0.25) {
+                    if (compatible_digits(next,ranked_last[0].code) && compatible_digits(last,ranked_last[0].code)) {
+                        cells = std::move(combined);
+                        via_last = true;
+                    }
                 }
             }
         }
         if (!override && !via_last && blank(next)) {
             links[node->code] = ""; decisions[node->code] = {{"status", "terminal_empty"}}; continue;
         }
+        if (override && reserve_codes.empty()) {
+            reserve_codes.reserve(reserve.size());
+            for (auto it = reserve.begin(); it != reserve.end(); ++it) {
+                const auto& value = it.value().get_ref<const std::string&>();
+                reserve_codes.push_back(value);
+                reverse[value] = it.key();
+            }
+        }
         auto ranked = rank_codes(cells, override ? reserve_codes : all_codes);
         if (override) for (auto& candidate : ranked) candidate.code = reverse.at(candidate.code);
-        references.push_back({node, cells, override, via_last, ranked});
+        references.push_back({node, std::move(cells), override, via_last, std::move(ranked)});
     }
     const size_t n = references.size(), m = ordered.size();
     if (n > 1000 || m > 2000) throw std::runtime_error("Стопка слишком велика для одного связывания");
@@ -214,7 +235,11 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         const int written = evidence(ref.cells);
         const bool enough = written >= (ref.reserve ? 6 : 9);
         double null_score = -1.5;
-        if (!ref.ranked.empty() && !scanned.contains(ref.ranked[0].code)) null_score = std::max(null_score, ref.ranked[0].score - 0.15);
+        for (const auto& candidate : ref.ranked) {
+            if (scanned.contains(candidate.code)) continue;
+            null_score = std::max(null_score, candidate.score - 0.15);
+            break;
+        }
         costs[row][m + row] = -null_score;
         if (!enough) continue;
         for (size_t col = 0; col < m; ++col) {
@@ -225,6 +250,7 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
                 if (!reserve.contains(text)) continue;
                 text = reserve.at(text).get<std::string>();
             }
+            if (!compatible_digits(ref.cells,text)) continue;
             double score = field_score(ref.cells, text);
             const double optical_score = score;
             if (!ref.source->title && ref.source->back && target->back && !target->title) {
@@ -252,6 +278,10 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         if (col < 0 || static_cast<size_t>(col) >= m || costs[row][static_cast<size_t>(col)] > 100) {
             bool missing = ref.ranked.size() >= 2 && !scanned.contains(ref.ranked[0].code) && ref.ranked[0].score > -0.65 &&
                            ref.ranked[0].score - ref.ranked[1].score > 0.25 && evidence(ref.cells) >= (ref.reserve ? 8 : 11);
+            if (missing) {
+                const auto& code = ref.ranked.front().code;
+                missing = compatible_digits(ref.cells,ref.reserve ? reserve.at(code).get<std::string>() : code);
+            }
             decision["status"] = missing ? "missing_sheet" : "uncertain_reference";
             if (missing) decision["expected_code"] = ref.ranked[0].code;
         } else {
@@ -294,7 +324,8 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         const auto& last = node->front->field("last");
         if (!last.empty() && !blank(last)) {
             auto ranked = rank_codes(last, all_codes, 2);
-            if (ranked.size() >= 2 && ranked[0].score > -0.6 && ranked[0].score - ranked[1].score > 0.2 && ranked[0].code != current)
+            if (!compatible_digits(last,current) ||
+                (ranked.size() >= 2 && ranked[0].score > -0.6 && ranked[0].score - ranked[1].score > 0.2 && ranked[0].code != current))
                 chain["problems"].push_back("last_mismatch");
         }
         int previous_page = 0;
@@ -337,10 +368,13 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
     Json problems = Json::array(), absent = Json::array(), repairs = Json::array();
     std::set<std::pair<std::string,int>> participant_numbers;
     std::map<std::string,int> expected_by_protocol, actual_by_protocol, observed_by_protocol, present_by_protocol;
-    std::map<std::string, std::string> title_by_code;
+    std::vector<std::string> titles;
+    std::map<std::string, size_t> column_by_code;
     for (const auto& chain : chains) {
-        title_by_code[chain.at("title")] = chain.at("title");
-        for (const auto& code : chain.at("blanks")) title_by_code[code.get<std::string>()] = chain.at("title");
+        const auto col = titles.size();
+        titles.push_back(chain.at("title"));
+        column_by_code[titles.back()] = col;
+        for (const auto& code : chain.at("blanks")) column_by_code[code.get<std::string>()] = col;
     }
     for (const auto& page : pages) {
         if (page.identity.type != "prtcl") continue;
@@ -404,14 +438,12 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
         if (observed_by_protocol[code] != expected) problems.push_back({{"reason","protocol_missing_rows"},{"code",code},{"expected",expected},{"observed",observed_by_protocol[code]}});
     for (const auto& [code,actual] : actual_by_protocol)
         if (present_by_protocol[code] != actual) problems.push_back({{"reason","protocol_actual_count_mismatch"},{"code",code}});
-    std::vector<std::string> titles;
-    for (const auto& chain : chains) titles.push_back(chain.at("title"));
     std::vector<std::vector<double>> costs(rows.size(), std::vector<double>(titles.size() + rows.size(), 1e6));
     for (size_t r = 0; r < rows.size(); ++r) {
         costs[r][titles.size() + r] = 1.4;
         if (evidence(rows[r].reference) < 9) continue;
-        for (const auto& [code, title] : title_by_code) {
-            const auto col = static_cast<size_t>(std::find(titles.begin(), titles.end(), title) - titles.begin());
+        for (const auto& [code, col] : column_by_code) {
+            if (!compatible_digits(rows[r].reference,code)) continue;
             costs[r][col] = std::min(costs[r][col], -field_score(rows[r].reference, code));
         }
     }

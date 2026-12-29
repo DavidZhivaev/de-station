@@ -121,10 +121,12 @@ static bool session_ready(const Json& manifest, const Json& state) {
     ready = ready && manifest.at("problems").empty();
     for (const auto& record : manifest.at("pages")) if (record.contains("problem")) ready = false;
     bool needs_protocol = linked.at("chains").empty();
+    const auto codes = state.value("sheet_codes",Json::object());
+    const auto sheets = state.value("sheets",Json::object());
     for (const auto& chain : linked.at("chains")) {
         const auto title = chain.at("title").get<std::string>();
-        const auto owner = state.value("sheet_codes",Json::object()).value(title,title);
-        const auto status = state.value("sheets",Json::object()).value(owner,"new");
+        const auto owner = codes.value(title,title);
+        const auto status = sheets.value(owner,"new");
         if (status == "identifying" || status == "unidentified") ready = false;
         if (status == "new" && state.value("anonymous_check",true)) {
             needs_protocol = true;
@@ -176,6 +178,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                         !std::filesystem::exists(record.value("original","")) || file_digest(record.at("original")) != record.value("original_sha256","")) return false;
                     const auto image = record.value("image","");
                     if (!image.empty() && (!std::filesystem::exists(image) || file_digest(image) != record.value("image_sha256",""))) return false;
+                    if (record.contains("scanned_identity")) record["identity"] = record.at("scanned_identity");
                     std::lock_guard guard(results_mutex); records[++index] = std::move(record); return true;
                 } catch (const std::exception&) { return false; }
             };
@@ -199,13 +202,13 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                             const auto quick = quick_codes(image,geometry);
                             auto identity = quick;
                             Alignment aligned;
-                            if (identity.valid() && !identity.barcodes.empty()) aligned = align_page(image,geometry,identity.type);
+                            if (identity.valid() && !identity.barcodes.empty()) aligned = align_page(image,geometry,identity.type,false);
                             if (!aligned.valid()) {
                                 aligned = align_page(image,geometry);
                                 identity = decode_codes(image,aligned,geometry);
                             }
                             if (quick.conflict) identity.conflict = true;
-                            record["identity"] = identity.json(); record["alignment"] = aligned.json();
+                            record["scanned_identity"] = record["identity"] = identity.json(); record["alignment"] = aligned.json();
                             if (identity.valid() && aligned.valid() && aligned.layout == identity.type) {
                                 const auto canonical = std::filesystem::absolute(output / "aligned" / (stem + ".png"));
                                 save_image(canonical,aligned.image);
@@ -229,7 +232,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
         apply_overrides(record,output,data,true);
         if (!record.value("blank",false) && record.contains("identity")) {
             auto identity = Page::from_json(record).identity;
-            if (!identity.work.empty()) {
+            if (identity.valid()) {
                 if (session_work.empty()) session_work = identity.work;
                 else if (session_work != identity.work) { identity.conflict = true; record["identity"] = identity.json(); }
             }
@@ -270,7 +273,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                     aligned.expected = current.at("alignment").at("expected"); aligned.residual = current.at("alignment").at("residual");
                 } else {
                     const auto original = cv::imread(current.at("original").get<std::string>(),cv::IMREAD_GRAYSCALE);
-                    aligned = align_page(original,geometry,page.identity.type);
+                    aligned = align_page(original,geometry,page.identity.type,false);
                 }
                 if (!aligned.valid()) throw std::runtime_error("Тип листа не подтверждён маркерами");
                 if (page.identity.source != "qr" && aligned.expected > aligned.matched+1)
@@ -391,7 +394,12 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
     for (const auto& value : session.at("pages")) {
         if (value.value("blank",false)) continue;
         if (value.contains("problem")) problems.push_back({{"reason", value.at("problem")}});
-        else pages.push_back(Page::from_json(value));
+        else {
+            auto page = Page::from_json(value);
+            recover_identity(page.identity,state,work,{});
+            if (!page.identity.valid()) problems.push_back({{"reason","invalid_identity"},{"code",page.identity.code}});
+            pages.push_back(std::move(page));
+        }
     }
     Json first = Json::array(), second = Json::array(), annotations = Json::object();
     const bool single_round = state.value("expected_rounds",2) == 1 && state.value("has_written_part",true);
@@ -402,12 +410,13 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
         if (by_side.contains(key)) problems.push_back({{"reason", "duplicate_side"}, {"code", key}});
         by_side[key] = &page;
     }
+    const auto owners = state.value("sheet_codes", Json::object());
+    const auto sheets = state.value("sheets", Json::object());
     auto owner = [&](const std::string& code) {
-        const auto codes = state.value("sheet_codes", Json::object());
-        return codes.value(code, code);
+        return owners.value(code, code);
     };
     auto round = [&](const std::string& code) {
-        return state.value("sheets", Json::object()).value(owner(code), "new");
+        return sheets.value(owner(code), "new");
     };
     for (const auto& page : pages) {
         const auto& id = page.identity;

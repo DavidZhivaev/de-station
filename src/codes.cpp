@@ -16,7 +16,7 @@ Json Identity::json() const {
 
 Identity parse_qr(const std::string& text, const Geometry& geometry) {
     Identity result;
-    if (text.size() != 60 && text.size() != 64) return result;
+    if (text.size() != 64) return result;
     std::vector<unsigned char> bytes;
     for (size_t i = 0; i < text.size(); i += 2) {
         auto digit = [](unsigned char c) -> int {
@@ -30,7 +30,7 @@ Identity parse_qr(const std::string& text, const Geometry& geometry) {
         bytes.push_back(static_cast<unsigned char>(a * 16 + b));
     }
     if (bytes[0] != 1) return result;
-    if (bytes.size() == 32 && (bytes[30] != 0 || bytes[31] != 0)) return result;
+    if (bytes[30] != 0 || bytes[31] != 0) return result;
     const std::string type(bytes.begin() + 1, bytes.begin() + 6);
     if (!geometry.known(type)) return result;
     uint64_t id = 0;
@@ -204,9 +204,11 @@ void recover_identity(Identity& identity, const Json& state, const std::string& 
                       const std::set<std::string>& observed_types) {
     if (identity.conflict || identity.code.empty()) return;
     const std::string state_work = state.value("work_id", work);
+    if (!work.empty() && !state_work.empty() && work != state_work) { identity.conflict = true; return; }
     if (!work.empty() && !identity.work.empty() && work != identity.work) { identity.conflict = true; return; }
     if (!state_work.empty() && !identity.work.empty() && state_work != identity.work) { identity.conflict = true; return; }
-    if (!state.contains("sheet_types") || !state.at("sheet_types").contains(identity.code)) return;
+    if (!state.contains("sheet_types")) return;
+    if (!state.at("sheet_types").contains(identity.code)) { identity.conflict = true; return; }
     const auto& types = state.at("sheet_types").at(identity.code);
     std::set<std::string> available;
     for (auto it = types.begin(); it != types.end(); ++it) available.insert(it.value().get<std::string>());

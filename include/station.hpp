@@ -94,7 +94,7 @@ struct Alignment {
     bool valid() const { return !image.empty(); }
     Json json() const;
 };
-Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::string& type = "");
+Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::string& type = "", bool include_full = true);
 cv::Mat binarize(const cv::Mat& image);
 cv::Mat annotation_difference(const cv::Mat& first, const cv::Mat& second, cv::Rect area);
 

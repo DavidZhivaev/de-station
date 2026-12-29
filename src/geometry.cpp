@@ -48,7 +48,7 @@ cv::Rect Geometry::cell_rect(const std::string& type, const std::string& field, 
     std::istringstream parts(field);
     while (std::getline(parts, token, '.'))
         if (token.find_first_not_of("0123456789") != std::string::npos) key += "." + token;
-    const auto sizes = data_.at("cell_sizes");
+    const auto& sizes = data_.at("cell_sizes");
     double width = data_.at("cell_width"), height = data_.at("cell_height");
     if (sizes.contains(key)) { width = sizes[key][0]; height = sizes[key][1]; }
     const double fraction = data_.value("cell_margin_fraction", 0.06);
@@ -204,7 +204,7 @@ static Alignment fit_squares(const std::vector<cv::Point2f>& points, double scal
     return best;
 }
 
-Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::string& type) {
+Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::string& type, bool include_full) {
     if (!type.empty() && !geometry.known(type)) throw std::runtime_error("Неизвестный тип бланка");
     auto gray = gray_image(image);
     if (gray.rows < 400 || gray.cols < 300 || gray.total() > 120000000) return {};
@@ -247,6 +247,7 @@ Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::
     }
     if (!best.matrix.empty()) {
         cv::warpPerspective(image, best.image, best.matrix, geometry.size(), cv::INTER_CUBIC, cv::BORDER_CONSTANT, cv::Scalar::all(255));
+        if (!include_full) return best;
         const auto& page = geometry.data().at("page");
         const double scale = page.at("dpi").get<double>()/72;
         double padding_pt = 0;

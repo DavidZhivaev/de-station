@@ -99,7 +99,12 @@ static void alignment_cases(const Geometry& geometry) {
                 input = {reference.y,static_cast<float>(upright.cols-1)-reference.x};
             }
             const auto context = type + ":" + std::to_string(angle*90);
-            auto aligned = align_page(image,geometry,type);
+            auto aligned = align_page(image,geometry,type,false);
+            require(aligned.full_image.empty(),"skip_unused_full_image");
+            if (type == "blan1" && angle == 0) {
+                const auto full = align_page(image,geometry,type);
+                require(!full.full_image.empty() && cv::norm(full.image,aligned.image,cv::NORM_INF) == 0,"identical_ocr_pixels");
+            }
             require(aligned.valid(),"alignment:" + context);
             require(aligned.matched == static_cast<int>(geometry.markers(type).size()),"all_markers:" + context);
             require(aligned.residual < 1,"residual:" + context);
@@ -198,6 +203,7 @@ static void code_cases(const Geometry& geometry, const std::string& code) {
     auto parsed = parse_qr(text, geometry);
     require(parsed.valid() && parsed.code == code && parsed.type == "tit3n" && parsed.work == work, "qr_layout");
     require(!parse_qr(text.substr(2), geometry).valid(), "qr_truncated");
+    require(!parse_qr(text.substr(0,60),geometry).valid(),"qr_missing_padding");
     text[1] = '9'; require(!parse_qr(text, geometry).valid(), "qr_version");
     auto image = sheet(geometry, "tit3n");
     auto qr = barcode(qr_text(code, "tit3n"), ZXing::BarcodeFormat::QRCode, 315, 315);
@@ -226,6 +232,10 @@ static void code_cases(const Geometry& geometry, const std::string& code) {
     require(identity.conflict, "qr_barcode_conflict:" + identity.json().dump());
     Identity recovered; recovered.code = code; recovered.barcodes.push_back(code);
     Json state{{"work_id", work}, {"sheet_types", {{code, {{"front", "tit3n"}, {"back", "blan2"}}}}}};
+    auto unknown = parsed;
+    unknown.code = other;
+    recover_identity(unknown,state,work,{});
+    require(unknown.conflict,"qr_not_issued_for_work");
     recover_identity(recovered, state, work, {});
     require(!recovered.valid(), "two_sides_not_guessed");
     recover_identity(recovered, state, work, {"blan2"});
@@ -239,6 +249,14 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
     std::vector<Page> pages{front, page(a, "blan2"), child, page(b, "blan2")};
     auto result = link_pages(pages, geometry, book, reserve, {{"work_id", work}});
     require(result.at("ready") && result.at("chains")[0].at("blanks")[0] == b, "linked_chain");
+    auto replacement = pages;
+    replacement[1].fields["reserve"] = digits(reserve.at(b).get<std::string>());
+    replacement[0].fields["next"] = digits(c);
+    require(link_pages(replacement,geometry,book,reserve,{{"work_id",work}}).at("ready"),"reserve_override");
+    pages[0].fields["next"][0] = digits("9")[0];
+    require(!link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"),"wrong_digit_not_averaged");
+    pages[0].fields["next"][0] = empty_field(1)[0];
+    require(link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"),"unreadable_digit_recovered");
     pages[0].fields["next"] = digits(c);
     result = link_pages(pages, geometry, book, reserve, {{"work_id", work}});
     require(!result.at("ready") && result.at("decisions").at(a).at("status") == "missing_sheet", "missing_not_nearest_scanned");
@@ -250,6 +268,7 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
         auto& probabilities = pages[0].fields["next"][i].probs;
         probabilities.clear(); probabilities[b.substr(i,1)] = 0.5; probabilities[c.substr(i,1)] = 0.5;
     }
+    require(!link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"),"missing_tied_candidate");
     pages.push_back(page(c,"blan1")); pages.push_back(page(c,"blan2"));
     result = link_pages(pages, geometry, book, reserve, {{"work_id", work}});
     require(!result.at("ready") && result.at("decisions").at(a).at("status") == "ambiguous_assignment", "ambiguity_kept");
@@ -258,6 +277,15 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
     std::vector<Page> rescued{rescued_front,page(a,"blan2"),page(b,"blan1"),page(b,"blan2")};
     auto recovered = link_pages(rescued,geometry,book,reserve,{{"work_id",work}});
     require(recovered.at("ready") && recovered.at("decisions").at(a).at("field") == "last+count","last_and_count_recover_unwritten_next");
+    auto partial = rescued;
+    partial[0].fields["next"] = digits(b);
+    for (size_t i = 0; i < 5; ++i) {
+        partial[0].fields["last"][i] = empty_field(1)[0];
+        partial[0].fields["next"][12-i] = empty_field(1)[0];
+    }
+    require(link_pages(partial,geometry,book,reserve,{{"work_id",work}}).at("ready"),"complementary_digits");
+    partial[0].fields["next"][6] = digits(b[6] == '9' ? "8" : "9")[0];
+    require(!link_pages(partial,geometry,book,reserve,{{"work_id",work}}).at("ready"),"conflicting_overlap");
     rescued[0].fields["last"] = digits(c);
     recovered = link_pages(rescued,geometry,book,reserve,{{"work_id",work}});
     require(!recovered.at("ready") && recovered.at("decisions").at(a).at("status") == "missing_sheet","last_and_count_do_not_invent_missing_sheet");
@@ -366,6 +394,9 @@ static void protocol_cases(const Path& data, const Geometry& geometry, const Jso
     protocol.fields["rows.0.attended"] = digits("1"); protocol.fields["rows.0.removed"] = digits("0");
     auto result = protocol_links({protocol},Json::array({{{"title",a},{"blanks",Json::array()}}}));
     require(result.at("complete") && result.at("links").at(a).at("work_number") == 1,"protocol_registration_assignment");
+    auto typo = protocol;
+    typo.fields["rows.0.registration"][0] = digits("9")[0];
+    require(!protocol_links({typo},Json::array({{{"title",a},{"blanks",Json::array()}}})).at("complete"),"protocol_wrong_digit");
     auto other = protocol; other.identity.code = book[4]; other.fields["rows.0.registration"] = digits(b);
     result = protocol_links({protocol,other},Json::array({{{"title",a},{"blanks",Json::array()}},{{"title",b},{"blanks",Json::array()}}}));
     require(result.at("complete") && result.at("links").size() == 2,"same_number_in_different_protocols");
@@ -459,6 +490,11 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     require(corrected.at("ready"),"manual_correction_relinks");
     result = process_session(folder / "input.pdf",folder / "result",data,state,work);
     require(read_json(folder / "result" / "session.json").at("pages")[0].at("corrections").size() == 1,"manual_correction_survives_resume");
+    auto revoked = state;
+    revoked["sheet_types"] = Json::object();
+    require(!make_outbox(folder / "result",geometry,revoked,Json::object()).at("ready"),"outbox_checks_current_issue");
+    require(!process_session(folder / "input.pdf",folder / "result",data,revoked,work).at("ready"),"cached_issue_revoked");
+    require(process_session(folder / "input.pdf",folder / "result",data,state,work).at("ready"),"cached_issue_restored");
     auto outbox = make_outbox(folder / "result",geometry,state,Json::object());
     require(outbox.at("ready") && outbox.at("first") == 1,"first_round_outbox");
     auto single_state = state; single_state["expected_rounds"] = 1; single_state["has_written_part"] = true; single_state["red_marks_important"] = false;
