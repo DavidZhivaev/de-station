@@ -185,6 +185,7 @@ public:
     Backend(std::string base, std::string token);
     Json request(const std::string& method, const std::string& path, const Json& body = nullptr) const;
     std::string download(const std::string& path) const;
+    Json print_pdf(const std::string& printer, const std::string& path, int extra_count = 0) const;
 };
 
 Json process_session(const Path& input, const Path& output, const Path& data,
@@ -200,6 +201,7 @@ Json deliver_session(const Path& directory, Backend& connection);
 Json cleanup_session(const Path& directory);
 Json printers();
 Json print_options(const std::string& name);
+void check_printer(const std::string& name);
 Json print_document(const std::string& name, const Path& file, const Json& settings);
 Json print_jobs(const std::string& name);
 void cancel_print(const std::string& name, int job);

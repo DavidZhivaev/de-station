@@ -82,7 +82,16 @@ static cv::Mat barcode(const std::string& text, ZXing::BarcodeFormat format, int
 
 static void alignment_cases(const Geometry& geometry) {
     cv::Mat paper(geometry.size(),CV_8U,cv::Scalar(255));
-    for (int x = 100; x <= 300; x += 5) paper.at<uchar>(500,x) = 145;
+    for (int x = 100; x <= 300; x += 5) {
+        for (int y : {439,500,561}) paper.at<uchar>(y,x) = 145;
+        paper.at<uchar>(805,x) = 145;
+    }
+    cv::line(paper,{120,561},{280,561},cv::Scalar(145),1);
+    for (int x = 100; x <= 300; x += 5) paper.at<uchar>(379,x) = 145;
+    cv::line(paper,{160,500},{180,500},cv::Scalar(25),1);
+    cv::line(paper,{170,430},{170,590},cv::Scalar(15),1);
+    cv::line(paper,{135,439},{205,509},cv::Scalar(55),1);
+    const auto drawing = paper.clone();
     paper.at<uchar>(500,200) = 24;
     paper.at<uchar>(523,203) = 142;
     cv::line(paper,{250,497},{250,510},cv::Scalar(16),2);
@@ -90,6 +99,10 @@ static void alignment_cases(const Geometry& geometry) {
     for (int i = 0; i < 7; ++i) paper.at<uchar>(rect.y+cvRound(i*2.8*300/72),rect.x) = 155;
     suppress_grid(paper,geometry,"blan1");
     require(paper.at<uchar>(500,140)==255 && paper.at<uchar>(rect.y+35,rect.x)==255,"periodic_print_removed");
+    for (int y = 425; y < 815; ++y) for (int x = 100; x <= 300; ++x)
+        if (drawing.at<uchar>(y,x) < 90 || y == 805 || (y == 561 && x >= 120 && x <= 280))
+            require(paper.at<uchar>(y,x) == drawing.at<uchar>(y,x),"drawing_on_grid_preserved");
+    require(paper.at<uchar>(500,155)==145,"protect_segment_endpoint");
     require(paper.at<uchar>(500,200)==24 && paper.at<uchar>(523,203)==142 && paper.at<uchar>(500,250)==16,"handwriting_and_period_preserved");
     for (const auto& type : geometry.types()) {
         const auto upright = sheet(geometry,type);
@@ -537,6 +550,14 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     require(process_session(folder / "input.pdf",folder / "result",data,state,work).at("ready"),"cached_issue_restored");
     auto outbox = make_outbox(folder / "result",geometry,state,Json::object());
     require(outbox.at("ready") && outbox.at("first") == 1,"first_round_outbox");
+    const auto aligned_path = manifest.at("pages")[0].at("image").get<std::string>();
+    write_bytes(aligned_path,"truncated");
+    bool damaged = false;
+    try { make_outbox(folder/"result",geometry,state,Json::object()); }
+    catch (const std::runtime_error&) { damaged = true; }
+    require(damaged && !std::filesystem::exists(folder / "result" / "outbox.json"),"corrupted_scan_blocks_stale_export");
+    require(process_session(folder/"input.pdf",folder/"result",data,state,work).at("ready"),"recover_corrupt_aligned");
+    require(file_digest(aligned_path) == manifest.at("pages")[0].at("image_sha256"),"recovered_aligned_matches");
     auto single_state = state; single_state["expected_rounds"] = 1; single_state["has_written_part"] = true; single_state["red_marks_important"] = false;
     manifest = read_json(folder / "result" / "session.json");
     manifest["pages"][0]["fields"]["verdict.0"] = field_json(digits("03"));

@@ -425,6 +425,15 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
         if (value.contains("problem")) problems.push_back({{"reason",value.at("problem")},{"code",value.at("identity").value("code","")},{"stem",value.at("stem")}});
         else {
             auto page = Page::from_json(value);
+            const auto stem = value.at("stem").get<std::string>();
+            const auto expected = std::filesystem::absolute(directory / "aligned" / (stem+".png"));
+            if (stem.size() != 64 || stem.find_first_not_of("0123456789abcdef") != std::string::npos ||
+                page.image.lexically_normal() != expected.lexically_normal() ||
+                std::filesystem::is_symlink(expected) || !std::filesystem::is_regular_file(expected) ||
+                file_digest(expected) != value.value("image_sha256","")) {
+                std::filesystem::remove(directory/"outbox.json");
+                throw std::runtime_error("Повреждён выровненный скан. Повторите resume для восстановления");
+            }
             recover_identity(page.identity,state,work,{});
             if (!page.identity.valid()) problems.push_back({{"reason","invalid_identity"},{"code",page.identity.code}});
             pages.push_back(std::move(page));

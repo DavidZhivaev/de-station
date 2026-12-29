@@ -79,9 +79,12 @@ void suppress_grid(cv::Mat& gray, const Geometry& geometry, const std::string& t
     mark(layout,"");
     cv::Mat ink, dots(gray.size(),CV_8U,cv::Scalar(0));
     cv::threshold(gray,ink,224,255,cv::THRESH_BINARY_INV);
+    if (cv::countNonZero(ink) > gray.rows*gray.cols/3) return;
     std::vector<std::vector<cv::Point>> contours;
     cv::findContours(ink,contours,cv::RETR_LIST,cv::CHAIN_APPROX_SIMPLE);
     std::vector<cv::Rect> boxes;
+    cv::Mat protect;
+    cv::threshold(gray,protect,237,255,cv::THRESH_BINARY_INV);
     for (const auto& contour : contours) {
         const auto box = cv::boundingRect(contour);
         if (box.width > 3 || box.height > 3 || box.x < 40 || box.y < 40 ||
@@ -93,8 +96,11 @@ void suppress_grid(cv::Mat& gray, const Geometry& geometry, const std::string& t
         if (low < 90 || low > 220) continue;
         dots.at<uchar>(box.y+box.height/2,box.x+box.width/2) = static_cast<uchar>(low);
         boxes.push_back(box);
+        protect(box).setTo(0,ink(box));
     }
+    cv::dilate(protect,protect,cv::getStructuringElement(cv::MORPH_RECT,{17,17}));
     for (const auto& box : boxes) {
+        if (cv::countNonZero(protect(box))) continue;
         const int x = box.x+box.width/2, y = box.y+box.height/2;
         const bool cell = borders.at<uchar>(y,x) != 0;
         if (!cell && (!area || x < (*area)[0].get<int>() || y < (*area)[1].get<int>() ||
@@ -112,6 +118,23 @@ void suppress_grid(cv::Mat& gray, const Geometry& geometry, const std::string& t
                 hits += hit;
             }
             if (hits >= (cell ? 4 : 5)) {
+                if (!cell) {
+                    int parallels = 0;
+                    for (int line : {-2,-1,1,2}) {
+                        const int delta = cvRound(line*14.56*300/72);
+                        const int px = x+axis*delta, py = y+(1-axis)*delta;
+                        if (px < 8 || py < 8 || px >= gray.cols-8 || py >= gray.rows-8) continue;
+                        int matches = 0;
+                        for (int k : {-5,0,5}) {
+                            bool match = false;
+                            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx)
+                                if (std::abs(tone-dots.at<uchar>(py+dy+axis*k,px+dx+(1-axis)*k)) <= 24) match = true;
+                            matches += match;
+                        }
+                        parallels += matches >= 2;
+                    }
+                    if (parallels < 2) continue;
+                }
                 gray(box).setTo(255,ink(box));
                 break;
             }

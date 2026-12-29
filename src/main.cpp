@@ -13,6 +13,8 @@
 #include <iomanip>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
+#include <charconv>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -50,8 +52,29 @@ Path data_directory(const char* executable) {
 
 std::string backend_url() { return environment("DE_BACKEND", "https://ex.1580.ru/api"); }
 
+int parameter(std::string_view text, int min, int max) {
+    int value = 0;
+    const auto parsed = std::from_chars(text.data(),text.data()+text.size(),value);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data()+text.size() || value < min || value > max)
+        throw std::runtime_error("Число вне допустимого диапазона");
+    return value;
+}
+
+Json read_auth(const Path& path) {
+    const int fd = ::open(path.c_str(),O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (fd < 0) throw std::runtime_error("Не удалось открыть файл входа");
+    std::unique_ptr<const int,std::function<void(const int*)>> guard(&fd,[](const int* f){::close(*f);});
+    struct stat info{};
+    if (fstat(fd,&info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
+        (info.st_mode & 0077) != 0 || info.st_nlink != 1 || info.st_size > 65536)
+        throw std::runtime_error("Файл входа должен принадлежать пользователю и иметь права 600");
+    try { return read_json("/proc/self/fd/"+std::to_string(fd)); }
+    catch (const Json::exception&) { throw std::runtime_error("Файл входа повреждён. Войдите заново"); }
+}
+
 void check_auth_deadline(const Path& path, const Json& stored) {
-    if (!stored.contains("session_expires_at") || !stored.at("session_expires_at").is_string()) return;
+    if (!stored.contains("session_expires_at") || !stored.at("session_expires_at").is_string())
+        throw std::runtime_error("Не указан срок действия входа. Войдите заново");
     const auto deadline = stored.at("session_expires_at").get<std::string>();
     std::tm parsed{};
     std::istringstream input(deadline.substr(0,19)); input >> std::get_time(&parsed,"%Y-%m-%dT%H:%M:%S");
@@ -66,7 +89,7 @@ std::string token() {
     if (!direct.empty()) return direct;
     const auto path = environment("DE_AUTH");
     if (path.empty()) return "";
-    const auto stored = read_json(path);
+    const auto stored = read_auth(path);
     check_auth_deadline(path,stored);
     return stored.value("access_token", "");
 }
@@ -123,7 +146,12 @@ Json automatic_scanner_options(Scanner& scanner, const std::string& device, cons
 void refresh_auth() {
     if (!environment("DE_TOKEN").empty() || environment("DE_AUTH").empty()) return;
     const auto path = Path(environment("DE_AUTH"));
-    auto stored = read_json(path);
+    const auto lockfile = path.string()+".lock";
+    const int fd = ::open(lockfile.c_str(),O_CREAT|O_RDWR|O_CLOEXEC|O_NOFOLLOW,0600);
+    if (fd < 0) throw std::runtime_error("Не удалось открыть блокировку входа");
+    std::unique_ptr<const int,std::function<void(const int*)>> guard(&fd,[](const int* f){::close(*f);});
+    if (flock(fd,LOCK_EX|LOCK_NB) != 0) throw std::runtime_error("Уже выполняется обновление входа");
+    auto stored = read_auth(path);
     check_auth_deadline(path,stored);
     Backend connection(backend_url(), "");
     Json updated;
@@ -263,6 +291,7 @@ std::string selected_device(const std::string& kind) {
 
 void help() {
     std::cout << "de-station — обработка экзаменационных бланков\n"
+              << "  works [смещение] [размер страницы]\n  work <UUID>\n  print-materials <UUID> <ID группы>\n  print-extra <UUID> <число листов>\n"
               << "  equipment | watch\n  scan <каталог> <число сторон>\n  print <PDF>\n  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
               << "  scan <сканер> <каталог> <число сторон> [настройки.json]\n"
               << "  login <auth.json>\n  refresh\n  logout\n  state <UUID> <state.json>\n"
@@ -342,9 +371,26 @@ int main(int argc, char** argv) {
         else if (command == "logout" && argc == 2) {
             const auto path = environment("DE_AUTH");
             if (path.empty()) throw std::runtime_error("Задайте DE_AUTH");
-            auto auth = read_json(path);
+            auto auth = read_auth(path);
             backend().request("POST", "/auth/logout", {{"refresh_token", auth.at("refresh_token")}});
             std::filesystem::remove(path); result = {{"logged_out", true}};
+        } else if (command == "works" && argc >= 2 && argc <= 4) {
+            const int offset = argc >= 3 ? parameter(argv[2],0,2147483647) : 0;
+            const int limit = argc >= 4 ? parameter(argv[3],1,200) : 100;
+            refresh_auth();
+            result = backend().request("GET","/works/station/catalog?offset="+std::to_string(offset)+"&limit="+std::to_string(limit));
+        } else if (command == "work" && argc == 3) {
+            const auto id = work_id(argv[2]);
+            refresh_auth();
+            result = backend().request("GET","/works/"+id+"/station/print");
+        } else if ((command == "print-materials" || command == "print-extra") && argc == 4) {
+            const auto id = work_id(argv[2]);
+            const bool extra = command == "print-extra";
+            const int value = parameter(argv[3],1,extra ? 200 : 2147483647);
+            const auto printer = selected_device("printer");
+            refresh_auth();
+            result = backend().print_pdf(printer,"/works/"+id+"/station/"+
+                (extra ? "extra-blanks" : "materials/"+std::to_string(value)),extra ? value : 0);
         } else if (command == "state" && argc == 4) {
             refresh_auth(); result = backend().request("GET", "/works/" + work_id(argv[2]) + "/scan-state");
             write_json(argv[3], result); result = {{"saved", std::filesystem::absolute(argv[3]).string()}};

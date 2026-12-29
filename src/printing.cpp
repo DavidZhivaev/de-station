@@ -52,14 +52,30 @@ Json print_options(const std::string& name) {
     return result;
 }
 
+static Json default_options() {
+    return {{"media","iso_a4_210x297mm"},{"copies","1"},{"sides","two-sided-long-edge"},
+            {"orientation-requested","3"},{"print-quality","5"},{"print-color-mode","monochrome"},{"print-scaling","none"}};
+}
+
+static void check_options(const Destination& dest, const Json& options) {
+    for (const auto& [key,setting] : options.items()) {
+        const auto& value = setting.get_ref<const std::string&>();
+        if (key != "page-ranges" && !cupsCheckDestSupported(CUPS_HTTP_DEFAULT,dest.selected,dest.info,key.c_str(),value.c_str()))
+            throw std::runtime_error("Принтер не подтвердил настройку " + key + "=" + value);
+    }
+}
+
+void check_printer(const std::string& name) {
+    check_options(Destination(name),default_options());
+}
+
 Json print_document(const std::string& name, const Path& file, const Json& settings) {
     std::ifstream stream(file,std::ios::binary);
     std::array<char,5> header{}; stream.read(header.data(),5);
     if (!stream || std::string(header.data(),5) != "%PDF-") throw std::runtime_error("Для печати нужен PDF");
     stream.clear(); stream.seekg(0);
     Destination dest(name);
-    Json options{{"media","iso_a4_210x297mm"},{"copies","1"},{"sides","two-sided-long-edge"},
-                 {"orientation-requested","3"},{"print-quality","5"},{"print-color-mode","monochrome"},{"print-scaling","none"}};
+    auto options = default_options();
     static const std::set<std::string> allowed{"copies","sides","orientation-requested","print-quality","media-source","page-ranges"};
     for (auto it = settings.begin(); it != settings.end(); ++it) {
         if (!allowed.contains(it.key())) throw std::runtime_error("Неизвестная настройка печати: " + it.key());
@@ -67,13 +83,11 @@ Json print_document(const std::string& name, const Path& file, const Json& setti
     }
     if (!decimal(options.at("copies"),options.at("copies").get<std::string>().size()) || std::stoi(options.at("copies").get<std::string>()) < 1 || std::stoi(options.at("copies").get<std::string>()) > 999)
         throw std::runtime_error("Число копий должно быть от 1 до 999");
+    check_options(dest,options);
     cups_option_t* raw = nullptr;
     int count = 0;
     for (auto it = options.begin(); it != options.end(); ++it) {
         const auto value = it.value().get<std::string>();
-        if (it.key() != "page-ranges" && !cupsCheckDestSupported(CUPS_HTTP_DEFAULT,dest.selected,dest.info,it.key().c_str(),value.c_str())) {
-            cupsFreeOptions(count,raw); throw std::runtime_error("Принтер не подтвердил настройку " + it.key() + "=" + value);
-        }
         count = cupsAddOption(it.key().c_str(),value.c_str(),count,&raw);
     }
     std::unique_ptr<cups_option_t, std::function<void(cups_option_t*)>> guard(raw,[count](auto* value){cupsFreeOptions(count,value);});
