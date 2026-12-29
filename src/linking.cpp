@@ -128,10 +128,53 @@ static std::optional<int> integer(const Field& cells, double confidence = 0.65) 
     return std::stoi(text);
 }
 
-static Json candidates_json(const std::vector<Ranked>& candidates, const std::set<std::string>& scanned) {
+static Json single_edit(const Field& cells, const std::vector<std::string>& book) {
+    if (cells.size() != 13) return {};
+    const auto text = greedy(cells);
+    if ((text.size() != 12 && text.size() != 13) || !decimal(text,text.size()) ||
+        std::binary_search(book.begin(),book.end(),text)) return {};
+    for (const auto& cell : cells)
+        if (cell.filled || (!cell.empty && cell.probability(cell.value()) < 0.9)) return {};
+    if (text.size() == 12 && !cells.front().empty && !cells.back().empty) return {};
+    std::set<std::string> options;
+    for (size_t i = 0; i < 13; ++i) {
+        auto trial = text;
+        if (text.size() == 12) trial.insert(i,1,'0');
+        for (char digit = '0'; digit <= '9'; ++digit) {
+            trial[i] = digit;
+            if (std::binary_search(book.begin(),book.end(),trial)) options.insert(trial);
+        }
+    }
+    if (options.empty()) return {};
+    return {{"observed",text},{"method",text.size() == 12 ? "one_deletion" : "one_substitution"},
+            {"options",options},{"uniform_weight",1.0/static_cast<double>(options.size())}};
+}
+
+static bool clear_digits(const Field& cells) {
+    return std::all_of(cells.begin(),cells.end(),[](const auto& cell) {
+        return !cell.filled && (cell.empty || cell.probability(cell.value()) >= 0.9);
+    });
+}
+
+static bool two_errors(const std::string& observed, const std::string& expected) {
+    if (observed.size() == expected.size()) {
+        size_t differences = 0;
+        for (size_t i = 0; i < expected.size(); ++i) differences += observed[i] != expected[i];
+        return differences == 2;
+    }
+    if (observed.size()+2 != expected.size()) return false;
+    size_t i = 0;
+    for (char digit : expected) if (i < observed.size() && digit == observed[i]) ++i;
+    return i == observed.size();
+}
+
+static Json candidates_json(const std::vector<Ranked>& candidates, const std::set<std::string>& scanned, double length) {
     auto result = Json::array();
+    double sum = 0;
+    for (const auto& candidate : candidates) sum += std::exp((candidate.score-candidates.front().score)*length);
     for (const auto& candidate : candidates)
-        result.push_back({{"code", candidate.code}, {"score", candidate.score}, {"scanned", scanned.contains(candidate.code)}});
+        result.push_back({{"code",candidate.code},{"score",candidate.score},{"scanned",scanned.contains(candidate.code)},
+            {"relative_weight",std::exp((candidate.score-candidates.front().score)*length)/sum}});
     return result;
 }
 
@@ -168,7 +211,7 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
     std::vector<Node*> ordered;
     std::set<std::string> scanned;
     for (auto& [code, node] : nodes) { ordered.push_back(&node); scanned.insert(code); }
-    struct Reference { Node* source; Field cells; bool reserve; bool via_last; std::vector<Ranked> ranked; };
+    struct Reference { Node* source; Field cells; bool reserve; bool via_last; std::vector<Ranked> ranked; Json repair; };
     std::vector<Reference> references;
     std::map<std::string, std::string> links;
     Json decisions = Json::object();
@@ -225,7 +268,21 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
         }
         auto ranked = rank_codes(cells, override ? reserve_codes : all_codes);
         if (override) for (auto& candidate : ranked) candidate.code = reverse.at(candidate.code);
-        references.push_back({node, std::move(cells), override, via_last, std::move(ranked)});
+        auto repair = override || via_last ? Json() : single_edit(cells,all_codes);
+        if (node->title && !override && !via_last && integer(node->front->field("count"),0.9) == 1) {
+            const auto& last = node->front->field("last");
+            const auto target = greedy(last), observed = greedy(cells);
+            if (decimal(target,13) && clear_digits(last) && clear_digits(cells) &&
+                std::binary_search(all_codes.begin(),all_codes.end(),target) &&
+                !std::binary_search(all_codes.begin(),all_codes.end(),observed)) {
+                if (!repair.is_null() && repair.at("options").size() > 1 &&
+                    std::find(repair.at("options").begin(),repair.at("options").end(),target) != repair.at("options").end())
+                    repair["confirmed_by_last"] = target;
+                if (repair.is_null() && two_errors(observed,target))
+                    repair = {{"observed",observed},{"method","two_errors_with_last"},{"options",Json::array({target})},{"confirmed_by_last",target}};
+            }
+        }
+        references.push_back({node, std::move(cells), override, via_last, std::move(ranked), std::move(repair)});
     }
     const size_t n = references.size(), m = ordered.size();
     if (n > 1000 || m > 2000) throw std::runtime_error("Стопка слишком велика для одного связывания");
@@ -250,8 +307,23 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
                 if (!reserve.contains(text)) continue;
                 text = reserve.at(text).get<std::string>();
             }
-            if (!compatible_digits(ref.cells,text)) continue;
-            double score = field_score(ref.cells, text);
+            bool repaired = false;
+            if (!ref.repair.is_null()) {
+                const auto& options = ref.repair.at("options");
+                if (ref.repair.contains("confirmed_by_last")) {
+                    if (ref.repair.at("confirmed_by_last") != text || target->title) continue;
+                } else if (options.size() != 1 || options.front() != text) continue;
+                if (!compatible_digits(ref.cells,text)) {
+                    if (!target->back || !state.contains("sheet_types") || !state.at("sheet_types").contains(text)) continue;
+                    const auto& issued = state.at("sheet_types").at(text);
+                    if (issued.value("front","") != target->front->identity.type || issued.value("back","") != "blan2") continue;
+                    repaired = true;
+                }
+            }
+            if (!repaired && !compatible_digits(ref.cells,text)) continue;
+            const bool confirmed = ref.repair.contains("confirmed_by_last");
+            double score = confirmed ? field_score(ref.source->front->field("last"),text) :
+                repaired ? -0.8 : field_score(ref.cells, text);
             const double optical_score = score;
             if (!ref.source->title && ref.source->back && target->back && !target->title) {
                 const auto source_page = integer(ref.source->back->field("page"));
@@ -264,7 +336,7 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
             if (ref.source->title && !target->title) {
                 const auto last_score = field_score(ref.source->front->field("last"), target->code);
                 const auto count = integer(ref.source->front->field("count"));
-                if (!ref.via_last && count && *count == 1 && last_score > -0.5) score += 0.3;
+                if (!confirmed && !ref.via_last && count && *count == 1 && last_score > -0.5) score += 0.3;
             }
             if (optical_score > -1.9 && score > -1.5) costs[row][col] = -score;
         }
@@ -274,7 +346,8 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
     for (size_t row = 0; row < n; ++row) {
         const auto& ref = references[row];
         const int col = assignment[row];
-        Json decision{{"candidates", candidates_json(ref.ranked, scanned)}, {"field", ref.reserve ? "reserve" : ref.via_last ? "last+count" : "next"}};
+        Json decision{{"candidates", candidates_json(ref.ranked, scanned,ref.reserve ? 9 : 13)}, {"field", ref.reserve ? "reserve" : ref.via_last ? "last+count" : "next"}};
+        if (!ref.repair.is_null()) decision["edit"] = ref.repair;
         if (col < 0 || static_cast<size_t>(col) >= m || costs[row][static_cast<size_t>(col)] > 100) {
             bool missing = ref.ranked.size() >= 2 && !scanned.contains(ref.ranked[0].code) && ref.ranked[0].score > -0.65 &&
                            ref.ranked[0].score - ref.ranked[1].score > 0.25 && evidence(ref.cells) >= (ref.reserve ? 8 : 11);
@@ -284,6 +357,16 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
             }
             decision["status"] = missing ? "missing_sheet" : "uncertain_reference";
             if (missing) decision["expected_code"] = ref.ranked[0].code;
+            if (!ref.repair.is_null()) {
+                const auto& options = ref.repair.at("options");
+                if (options.size() > 1) {
+                    decision["status"] = "ambiguous_edit";
+                    decision.erase("expected_code");
+                } else if (!scanned.contains(options.front().get<std::string>())) {
+                    decision["status"] = "possible_missing_sheet";
+                    decision["suggested_code"] = options.front();
+                }
+            }
         } else {
             const auto chosen = static_cast<size_t>(col);
             const double margin = margins[row];
@@ -326,7 +409,15 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
             auto ranked = rank_codes(last, all_codes, 2);
             if (!compatible_digits(last,current) ||
                 (ranked.size() >= 2 && ranked[0].score > -0.6 && ranked[0].score - ranked[1].score > 0.2 && ranked[0].code != current))
-                chain["problems"].push_back("last_mismatch");
+            {
+                const auto edit = single_edit(last,all_codes);
+                const auto& next = node->front->field("next");
+                if (count == 1 && clear_digits(next) && greedy(next) == current && !edit.is_null() &&
+                    edit.at("options").size() == 1 && edit.at("options").front() == current &&
+                    state.contains("sheet_types") && state.at("sheet_types").contains(current))
+                    chain["last_edit"] = edit;
+                else chain["problems"].push_back("last_mismatch");
+            }
         }
         int previous_page = 0;
         for (const auto& code : chain["blanks"]) {
@@ -362,7 +453,8 @@ Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const 
     return {{"work_id", work}, {"ready", ready}, {"chains", chains}, {"links", links}, {"decisions", decisions}, {"problems", problems}};
 }
 
-Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
+Json protocol_links(const std::vector<Page>& pages, const Json& chains, const std::set<std::string>& completed,
+                    const Json& book, const Json& state) {
     struct Row { const Page* page; size_t index; Field reference; int number; std::string attendance; };
     std::vector<Row> rows;
     Json problems = Json::array(), absent = Json::array(), repairs = Json::array();
@@ -426,6 +518,7 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
             const auto& registration = page.field(prefix + "registration");
             ++observed_by_protocol[page.identity.code];
             if (attendance == "present" || attendance == "removed") ++present_by_protocol[page.identity.code];
+            if (completed.contains(digest(page.identity.code+":"+std::to_string(*number)))) continue;
             if (attendance == "absent" && blank(registration)) {
                 absent.push_back({{"work_number", *number}, {"attendance", "absent"}, {"protocol_code",page.identity.code}}); continue;
             }
@@ -438,12 +531,25 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
         if (observed_by_protocol[code] != expected) problems.push_back({{"reason","protocol_missing_rows"},{"code",code},{"expected",expected},{"observed",observed_by_protocol[code]}});
     for (const auto& [code,actual] : actual_by_protocol)
         if (present_by_protocol[code] != actual) problems.push_back({{"reason","protocol_actual_count_mismatch"},{"code",code}});
+    std::vector<std::string> master;
+    if (!rows.empty() && !book.empty()) {
+        master = book.get<std::vector<std::string>>();
+        if (!std::is_sorted(master.begin(),master.end())) std::sort(master.begin(),master.end());
+    }
+    std::vector<Json> edits(rows.size());
     std::vector<std::vector<double>> costs(rows.size(), std::vector<double>(titles.size() + rows.size(), 1e6));
     for (size_t r = 0; r < rows.size(); ++r) {
         costs[r][titles.size() + r] = 1.4;
         if (evidence(rows[r].reference) < 9) continue;
+        auto& edit = edits[r];
+        if (!master.empty()) edit = single_edit(rows[r].reference,master);
         for (const auto& [code, col] : column_by_code) {
-            if (!compatible_digits(rows[r].reference,code)) continue;
+            if (!edit.is_null() && (edit.at("options").size() != 1 || edit.at("options").front() != code)) continue;
+            if (!compatible_digits(rows[r].reference,code)) {
+                if (!edit.is_null() && chains[col].value("ready",false) && state.contains("sheet_types") &&
+                    state.at("sheet_types").contains(code)) costs[r][col] = 0.8;
+                continue;
+            }
             costs[r][col] = std::min(costs[r][col], -field_score(rows[r].reference, code));
         }
     }
@@ -452,9 +558,16 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains) {
     Json links = Json::object();
     for (size_t r = 0; r < rows.size(); ++r) {
         const auto col = static_cast<size_t>(assignment[r]);
-        if (col >= titles.size()) { problems.push_back({{"reason", "protocol_missing_or_uncertain"}, {"number", rows[r].number}}); continue; }
+        if (!edits[r].is_null()) {
+            auto edit = edits[r];
+            edit["protocol_code"] = rows[r].page->identity.code;
+            edit["row"] = rows[r].index;
+            edit["accepted"] = col < titles.size() && margins[r] >= 0.22;
+            repairs.push_back(std::move(edit));
+        }
+        if (col >= titles.size()) { problems.push_back({{"reason", "protocol_missing_or_uncertain"}, {"code",rows[r].page->identity.code}, {"number", rows[r].number}}); continue; }
         const double margin = margins[r];
-        if (margin < 0.22) { problems.push_back({{"reason", "protocol_ambiguous"}, {"number", rows[r].number}}); continue; }
+        if (margin < 0.22) { problems.push_back({{"reason", "protocol_ambiguous"}, {"code",rows[r].page->identity.code}, {"number", rows[r].number}}); continue; }
         links[titles[col]] = {{"work_number", rows[r].number}, {"attendance", rows[r].attendance}, {"margin", margin}, {"protocol_code",rows[r].page->identity.code}};
     }
     return {{"links",links},{"absent",absent},{"problems",problems},{"repairs",repairs},{"complete",!expected_by_protocol.empty() && problems.empty()}};

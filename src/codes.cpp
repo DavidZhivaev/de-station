@@ -120,6 +120,14 @@ static void rectified_qr(const cv::Mat& gray, const Geometry& geometry, Identity
         if (identity.valid()) return;
         read_codes(binarize(flat), geometry, identity, true, ZXing::Binarizer::FixedThreshold);
         if (identity.valid()) return;
+        cv::medianBlur(flat,flat,3);
+        cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(3.0,{6,6});
+        clahe->apply(flat,flat);
+        zbar_codes(flat,geometry,identity);
+        if (identity.valid()) return;
+        cv::adaptiveThreshold(flat,flat,255,cv::ADAPTIVE_THRESH_GAUSSIAN_C,cv::THRESH_BINARY,55,4);
+        read_codes(flat,geometry,identity,true,ZXing::Binarizer::FixedThreshold);
+        if (identity.valid()) return;
     }
 }
 

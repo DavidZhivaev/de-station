@@ -65,7 +65,7 @@ Json pending_sessions() {
                 if (attempt.value("status","") != "delivered") result.push_back({{"directory",directory.string()},{"type","delivery"},{"status",attempt.value("status","")},{"work_id",attempt.value("work_id","")}});
             } else if (std::filesystem::exists(directory / ".managed.json")) {
                 const auto managed = read_json(directory / ".managed.json");
-                result.push_back({{"directory",directory.string()},{"type","processing"},{"work_id",managed.value("work_id","")}});
+                result.push_back({{"directory",directory.string()},{"type","processing"},{"work_id",managed.value("work_id","")},{"remaining_pages",managed.value("remaining_pages",0)}});
             } else if (std::filesystem::exists(directory / "acquisition.json")) {
                 const auto acquisition = read_json(directory / "acquisition.json");
                 if (acquisition.value("status","") != "delivered" && !acquisition.value("files",Json::array()).empty())
@@ -122,6 +122,7 @@ Json cleanup_session(const Path& directory) {
         verify_receipt(item.at("receipt"),item,attempt.at("work_id"));
         if (item.at("receipt").at("status") != "committed") throw std::runtime_error("Пакет требует проверки; сканы сохранены");
     }
+    if (attempt.at("batches").empty()) throw std::runtime_error("Нет подтверждённых пакетов");
     for (const auto& source : attempt.value("sources",Json::array())) {
         const Path file = source.at("path").get<std::string>();
         const auto journal_path = file.parent_path() / "acquisition.json";
@@ -142,15 +143,67 @@ Json cleanup_session(const Path& directory) {
         journal["status"] = files.empty() ? "delivered" : journal.value("status", "partial");
         write_json(journal_path,journal);
     }
+    if (attempt.contains("sent_stems")) {
+        const auto sent = attempt.at("sent_stems").get<std::set<std::string>>();
+        auto manifest = read_json(directory/"session.json");
+        auto done = std::filesystem::exists(directory/"completed.json") ?
+            read_json(directory/"completed.json").get<std::set<std::string>>() : std::set<std::string>{};
+        Json keep = Json::array();
+        for (const auto& record : manifest.at("pages"))
+            if (!sent.contains(record.at("stem").get<std::string>())) keep.push_back(record);
+        if (keep.empty()) throw std::runtime_error("Нет данных оставшейся части сеанса");
+        for (const auto& key : attempt.at("sent_rows")) done.insert(key.get<std::string>());
+        for (const auto& stem : sent) {
+            if (stem.size() != 64 || stem.find_first_not_of("0123456789abcdef") != std::string::npos)
+                throw std::runtime_error("Неверный ключ страницы");
+            done.insert(stem);
+        }
+        write_json(directory/"completed.json",done);
+        for (const auto* folder : {"original","aligned","pages","overrides","pending","baseline"})
+            if (std::filesystem::is_symlink(directory/folder)) throw std::runtime_error("Нельзя очищать ссылку");
+        for (const auto& record : manifest.at("pages")) {
+            if (!sent.contains(record.at("stem").get<std::string>())) continue;
+            const auto& id = record.at("identity");
+            const auto code = id.value("code",""), type = id.value("type","");
+            if (decimal(code,13) && type.size() == 5 && type.find('/') == std::string::npos)
+                std::filesystem::remove(directory / "baseline" / (code+"-"+type+".png"));
+        }
+        for (const auto& stem : sent) {
+            for (const auto* folder : {"original","aligned"}) std::filesystem::remove(directory/folder/(stem+".png"));
+            for (const auto* folder : {"pages","overrides"}) std::filesystem::remove(directory/folder/(stem+".json"));
+        }
+        manifest["pages"] = std::move(keep);
+        manifest["ready"] = false;
+        manifest["status"] = "partial";
+        Json decisions = Json::object();
+        const auto& linking = manifest.at("linking");
+        for (const auto& record : manifest.at("pages")) {
+            const auto code = record.at("identity").value("code","");
+            if (linking.contains("decisions") && linking.at("decisions").contains(code))
+                decisions[code] = linking.at("decisions").at(code);
+        }
+        manifest["linking"] = {{"chains",Json::array()},{"decisions",decisions},{"problems",Json::array()},{"ready",false}};
+        manifest["protocol"] = {{"links",Json::object()},{"problems",Json::array()},{"absent",Json::array()}};
+        write_json(directory/"session.json",manifest);
+        auto managed = read_json(directory/".managed.json");
+        managed["work_id"] = manifest.at("work_id");
+        managed["remaining_pages"] = manifest.at("pages").size();
+        write_json(directory/".managed.json",managed);
+        std::filesystem::remove_all(directory/"pending");
+        std::filesystem::remove(directory/"outbox.json");
+        std::filesystem::remove(attempt_path);
+        return {{"status","partial"},{"ready",false},{"remaining",manifest.at("pages").size()},{"removed",sent.size()}};
+    }
     for (const auto* folder : {"original","aligned","baseline","pages","pending","overrides"}) {
         const auto path = directory / folder;
         if (std::filesystem::is_symlink(path)) throw std::runtime_error("Нельзя очищать ссылку вместо каталога сеанса");
         std::filesystem::remove_all(path);
     }
-    for (const auto* name : {"outbox.json","session.json","state.json","grading.json","corrections.json"}) std::filesystem::remove(directory / name);
-    attempt.erase("sources"); attempt["status"] = "delivered";
-    write_json(attempt_path,attempt);
-    return {{"status","delivered"},{"batches",attempt.at("batches").size()},{"scans_removed",true}};
+    for (const auto* name : {"outbox.json","session.json","state.json","grading.json","corrections.json","completed.json"}) std::filesystem::remove(directory / name);
+    const auto count = attempt.at("batches").size();
+    write_json(directory/".managed.json",{{"application","de-station"},{"status","delivered"}});
+    write_json(attempt_path,{{"status","delivered"},{"batch_count",count}});
+    return {{"status","delivered"},{"batches",count},{"scans_removed",true}};
 }
 
 Json deliver_session(const Path& directory, Backend& connection) {
@@ -186,9 +239,22 @@ Json deliver_session(const Path& directory, Backend& connection) {
         if (file_digest(directory / "session.json") != outbox.value("session_sha256","")) throw std::runtime_error("Сеанс изменился после подготовки; подготовьте пакет заново");
         attempt = {{"work_id",outbox.at("work_id")},{"status","prepared"},{"batches",Json::array()},{"sources",Json::array()}};
         const auto session = read_json(directory / "session.json");
-        std::set<std::string> sources;
+        const auto acquisition = Path(session.at("input").get<std::string>())/"acquisition.json";
+        if (std::filesystem::exists(acquisition) && (file_digest(acquisition) != session.value("acquisition_sha256","") ||
+            read_json(acquisition).value("status","") != "complete")) return {{"ready",false},{"status","waiting_for_scanner"}};
+        if (!outbox.contains("sent_stems")) throw std::runtime_error("Повторите подготовку пакета");
+        const auto sent = outbox.at("sent_stems").get<std::set<std::string>>();
+        if (sent.empty()) throw std::runtime_error("Нет готовых страниц");
+        std::set<std::string> sources, retained;
+        for (const auto& page : session.at("pages"))
+            if (!sent.contains(page.at("stem").get<std::string>())) retained.insert(page.at("source").get<std::string>());
+        if (!retained.empty()) {
+            attempt["sent_stems"] = sent;
+            attempt["sent_rows"] = outbox.at("sent_rows");
+        }
         for (const auto& page : session.at("pages")) {
             const auto source = page.at("source").get<std::string>();
+            if (retained.contains(source)) continue;
             if (sources.insert(source).second) attempt["sources"].push_back({{"path",source},{"sha256",page.at("source_sha256")}});
         }
         const auto add = [&](const std::string& phase, const Json& payload) {

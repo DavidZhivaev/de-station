@@ -29,6 +29,20 @@ struct Device {
 Scanner::Scanner() { sane_check(sane_init(nullptr, nullptr), "Запуск SANE"); }
 Scanner::~Scanner() { sane_exit(); }
 
+Json device_selection(const Json& devices, const std::string& preferred) {
+    Json result{{"available",devices},{"status",devices.empty() ? "unavailable" : devices.size() > 1 ? "multiple" : "available"}};
+    size_t matches = 0;
+    for (const auto& entry : devices) {
+        if (devices.size() == 1 || entry.at("id") == preferred) {
+            result["selected"] = entry.at("name");
+            result["id"] = entry.at("id");
+            ++matches;
+        }
+    }
+    if (matches > 1) { result.erase("selected"); result.erase("id"); }
+    return result;
+}
+
 Json Scanner::devices(bool include_incompatible) const {
     const SANE_Device** devices = nullptr;
     sane_check(sane_get_devices(&devices, SANE_FALSE), "Поиск сканеров");
@@ -37,7 +51,11 @@ Json Scanner::devices(bool include_incompatible) const {
     for (size_t i = 0; devices && devices[i]; ++i)
         found.push_back({{"name", devices[i]->name}, {"vendor", devices[i]->vendor}, {"model", devices[i]->model}, {"type", devices[i]->type}});
     for (auto& entry : found) {
-        auto capability = probe(entry.at("name"));
+        auto description = entry.value("name","")+" "+entry.value("type","")+" "+entry.value("model","");
+        std::transform(description.begin(),description.end(),description.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        const bool camera = description.starts_with("v4l") || description.find("camera") != std::string::npos ||
+            description.find("webcam") != std::string::npos || description.find("/dev/video") != std::string::npos;
+        auto capability = camera ? Json{{"compatible",false},{"reason","Видеокамера"}} : probe(entry.at("name"));
         entry["capability"] = capability;
         if (capability.at("compatible").get<bool>() || include_incompatible) result.push_back(std::move(entry));
     }

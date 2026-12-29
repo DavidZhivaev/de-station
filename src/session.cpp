@@ -114,6 +114,11 @@ static void apply_overrides(Json& record, const Path& directory, const Path& dat
     record["corrections"] = overrides.value("edits",Json::array());
 }
 
+static std::set<std::string> completed_keys(const Path& directory) {
+    const auto path = directory/"completed.json";
+    return std::filesystem::exists(path) ? read_json(path).get<std::set<std::string>>() : std::set<std::string>{};
+}
+
 static bool session_ready(const Json& manifest, const Json& state) {
     const auto& linked = manifest.at("linking");
     const auto& protocol = manifest.at("protocol");
@@ -141,6 +146,15 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                      const Json& initial_state, const std::string& work, Backend* backend) {
     SessionLock lock(output);
     if (std::filesystem::exists(output / "attempt.json")) throw std::runtime_error("Этот сеанс уже отправляли; создайте новый каталог");
+    const auto acquisition = input/"acquisition.json";
+    std::unique_ptr<SessionLock> capture;
+    if (std::filesystem::exists(acquisition)) {
+        const auto status = read_json(acquisition).value("status","");
+        if (status != "complete") return {{"ready",false},{"status","waiting_for_scanner"},{"acquisition",status}};
+        capture = std::make_unique<SessionLock>(input);
+        if (read_json(acquisition).value("status","") != "complete") return {{"ready",false},{"status","waiting_for_scanner"}};
+    }
+    const auto completed = completed_keys(output);
     Geometry geometry(data / "geometry.json");
     const auto limits = resources();
     cv::setNumThreads(static_cast<int>(limits.cv_threads));
@@ -160,6 +174,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     fingerprint = digest(fingerprint);
     Json manifest{{"version", 2}, {"work_id", session_work}, {"pages", Json::array()}, {"problems", Json::array()}, {"resources",limits.json()},{"input",std::filesystem::weakly_canonical(input).string()}};
     write_json(output / ".managed.json",{{"application","de-station"},{"version",2},{"input",std::filesystem::weakly_canonical(input).string()},{"work_id",session_work},{"initial_state",initial_state}});
+    if (capture) manifest["acquisition_sha256"] = file_digest(acquisition);
     register_session(output);
     size_t index = 0;
     std::mutex results_mutex;
@@ -170,6 +185,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
             const auto source_hash = file_digest(file);
             const auto cached = [&](int frame) {
                 const auto stem = digest(std::filesystem::absolute(file).string() + "\n" + source_hash + "\n" + std::to_string(frame));
+                if (completed.contains(stem)) return true;
                 const auto checkpoint = output / "pages" / (stem + ".json");
                 try {
                     if (!std::filesystem::exists(checkpoint)) return false;
@@ -207,7 +223,9 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                                 aligned = align_page(image,geometry);
                                 identity = decode_codes(image,aligned,geometry);
                             }
-                            if (quick.conflict) identity.conflict = true;
+                            if (quick.conflict || (!quick.code.empty() && !identity.code.empty() && quick.code != identity.code) ||
+                                (quick.valid() && identity.valid() && (quick.type != identity.type || quick.work != identity.work)))
+                                identity.conflict = true;
                             record["scanned_identity"] = record["identity"] = identity.json(); record["alignment"] = aligned.json();
                             if (identity.valid() && aligned.valid() && aligned.layout == identity.type) {
                                 const auto canonical = std::filesystem::absolute(output / "aligned" / (stem + ".png"));
@@ -300,9 +318,10 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     std::vector<Page> pages;
     for (const auto& record : manifest["pages"])
         if (!record.contains("problem") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
-    const auto linked = link_pages(pages, geometry, read_json(data / "ids.json"), read_json(data / "reserve.json"), state);
+    const auto book = read_json(data / "ids.json");
+    const auto linked = link_pages(pages, geometry, book, read_json(data / "reserve.json"), state);
     manifest["linking"] = linked;
-    manifest["protocol"] = protocol_links(pages, linked.at("chains"));
+    manifest["protocol"] = protocol_links(pages, linked.at("chains"),completed,book,state);
     manifest["ready"] = session_ready(manifest,state);
     write_json(output / "session.json", manifest);
     return {{"work_id", session_work}, {"pages", index}, {"ready", manifest.at("ready")},
@@ -341,9 +360,12 @@ Json correct_symbol(const Path& directory, const Path& data, const std::string& 
     for (const auto& record : manifest.at("pages"))
         if (!record.contains("problem") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
     Geometry geometry(data / "geometry.json");
-    manifest["linking"] = link_pages(pages,geometry,read_json(data / "ids.json"),read_json(data / "reserve.json"),read_json(directory / "state.json"));
-    manifest["protocol"] = protocol_links(pages,manifest.at("linking").at("chains"));
-    manifest["ready"] = session_ready(manifest,read_json(directory / "state.json"));
+    const auto state = read_json(directory/"state.json");
+    const auto book = read_json(data/"ids.json");
+    manifest["linking"] = link_pages(pages,geometry,book,read_json(data/"reserve.json"),state);
+    manifest["protocol"] = protocol_links(pages,manifest.at("linking").at("chains"),completed_keys(directory),book,state);
+    manifest.erase("status");
+    manifest["ready"] = session_ready(manifest,state);
     write_json(directory / "session.json",manifest);
     return {{"ready",manifest.at("ready")},{"linking",manifest.at("linking")},{"protocol",manifest.at("protocol")}};
 }
@@ -389,11 +411,18 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
     const auto session = read_json(directory / "session.json");
     const auto work = session.at("work_id").get<std::string>();
     if (work.empty() || state.value("work_id", "") != work) throw std::runtime_error("Нужно актуальное состояние этой работы");
+    if (session.value("status","") == "partial") return {{"ready",false},{"status","resume_required"}};
+    const auto acquisition = Path(session.at("input").get<std::string>())/"acquisition.json";
+    if (std::filesystem::exists(acquisition) && (read_json(acquisition).value("status","") != "complete" ||
+        file_digest(acquisition) != session.value("acquisition_sha256",""))) {
+        std::filesystem::remove(directory/"outbox.json");
+        return {{"ready",false},{"status","waiting_for_scanner"}};
+    }
     std::vector<Page> pages;
     Json problems = session.at("problems");
     for (const auto& value : session.at("pages")) {
         if (value.value("blank",false)) continue;
-        if (value.contains("problem")) problems.push_back({{"reason", value.at("problem")}});
+        if (value.contains("problem")) problems.push_back({{"reason",value.at("problem")},{"code",value.at("identity").value("code","")},{"stem",value.at("stem")}});
         else {
             auto page = Page::from_json(value);
             recover_identity(page.identity,state,work,{});
@@ -407,7 +436,7 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
     for (const auto& page : pages) {
         if (page.identity.type == "prtcl") continue;
         const auto key = page.identity.code + ":" + page.identity.type;
-        if (by_side.contains(key)) problems.push_back({{"reason", "duplicate_side"}, {"code", key}});
+        if (by_side.contains(key)) problems.push_back({{"reason", "duplicate_side"}, {"code", page.identity.code}});
         by_side[key] = &page;
     }
     const auto owners = state.value("sheet_codes", Json::object());
@@ -458,6 +487,12 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
             }
         }
     }
+    const auto export_image = [&](const Page& page) {
+        auto image = cv::imread(page.image.string(),cv::IMREAD_GRAYSCALE);
+        if (image.empty()) throw std::runtime_error("Не удалось прочитать выровненный скан");
+        suppress_grid(image,geometry,page.identity.type);
+        return image;
+    };
     std::set<std::string> chain_codes;
     for (const auto& chain : session.at("linking").at("chains")) {
         const auto title = chain.at("title").get<std::string>();
@@ -468,11 +503,11 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
         if (!front) throw std::runtime_error("Нет лица регистрационного листа");
         std::vector<cv::Mat> images;
         std::vector<std::string> codes;
-        images.push_back(cv::imread(front->image.string(), cv::IMREAD_GRAYSCALE));
+        images.push_back(export_image(*front));
         auto append = [&](const std::string& code, const std::string& side) {
             const auto key = code + ":" + side;
             if (!by_side.contains(key)) throw std::runtime_error("Нет стороны " + key);
-            images.push_back(cv::imread(by_side.at(key)->image.string(), cv::IMREAD_GRAYSCALE));
+            images.push_back(export_image(*by_side.at(key)));
             codes.push_back(code); chain_codes.insert(key);
         };
         append(title, "blan2"); chain_codes.insert(title + ":" + front->identity.type);
@@ -500,7 +535,7 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
         } else if (!chain_codes.contains(page.identity.code + ":" + page.identity.type))
             problems.push_back({{"reason", "unassigned_page"}, {"code", page.identity.code}});
     }
-    if (!first.empty() || second.empty()) for (const auto& [code,images] : protocols) {
+    for (const auto& [code,images] : protocols) {
         const auto pdf = encoded_pdf(images,"prtcl");
         first.push_back({{"kind","protocol"},{"titul_code",code},{"scan_pdf_base64",pdf.encoded},{"_scan_sha256",pdf.sha256}});
     }
@@ -508,10 +543,82 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
         for (const auto& entry : session.at("protocol").at("absent")) first.push_back(entry);
         for (const auto& problem : session.at("protocol").at("problems")) problems.push_back(problem);
     }
-    Json outbox{{"work_id",work},{"session_sha256",file_digest(directory / "session.json")},{"native_single_round",single_round}, {"ready", problems.empty() && (!first.empty() || !second.empty() || !annotations.empty())},
+    std::set<std::string> blocked, used, shared, sent_rows, selected_protocols;
+    bool protocol_error = false;
+    for (const auto& issue : problems) {
+        const auto code = issue.value("code","");
+        const auto reason = issue.value("reason","");
+        if (reason == "protocol_missing_or_uncertain" || reason == "protocol_ambiguous") {
+            shared.insert(code);
+            continue;
+        }
+        if (!code.empty()) blocked.insert(code);
+        else if (reason.starts_with("protocol_") || reason == "absent_with_registration") protocol_error = true;
+    }
+    const auto& protocol = session.at("protocol");
+    for (const auto& chain : session.at("linking").at("chains")) {
+        const auto title = chain.at("title").get<std::string>();
+        if (round(title) != "new") continue;
+        if (!chain.at("ready").get<bool>()) blocked.insert(title);
+        for (const auto& child : chain.at("blanks"))
+            if (blocked.contains(child.get<std::string>()) || round(child) != "new") blocked.insert(title);
+        if (state.value("anonymous_check",true) && protocol.at("links").contains(title)) {
+            const auto code = protocol.at("links").at(title).at("protocol_code").get<std::string>();
+            if (blocked.contains(code) || protocol_error || !protocols.contains(code)) blocked.insert(title);
+            if (blocked.contains(title)) shared.insert(code);
+        }
+    }
+    if (!blocked.empty() && problems.empty()) problems.push_back({{"reason","inconsistent_chain_state"}});
+    if (!problems.empty()) {
+        Json accepted = Json::array();
+        for (auto& entry : first) {
+            if (entry.value("kind","") == "protocol" || !entry.contains("titul_code")) continue;
+            const auto title = entry.at("titul_code").get<std::string>();
+            if (blocked.contains(title)) continue;
+            used.insert(title);
+            for (const auto& code : entry.at("blank_codes")) used.insert(code.get<std::string>());
+            if (entry.contains("protocol_code")) selected_protocols.insert(entry.at("protocol_code"));
+            accepted.push_back(std::move(entry));
+        }
+        for (auto& entry : first) {
+            if (entry.is_null()) continue;
+            if (entry.value("kind","") == "protocol") {
+                const auto code = entry.at("titul_code").get<std::string>();
+                if (!selected_protocols.contains(code)) continue;
+                if (!shared.contains(code)) used.insert(code);
+            } else if (entry.contains("titul_code") || !selected_protocols.contains(entry.value("protocol_code",""))) continue;
+            accepted.push_back(std::move(entry));
+        }
+        first = std::move(accepted);
+        Json grades = Json::array(), marks = Json::object();
+        const auto excluded = blocked;
+        for (const auto& code : excluded) blocked.insert(owner(code));
+        for (auto& entry : second) {
+            const auto code = entry.at("titul_code").get<std::string>();
+            if (round(code) == "first" && !blocked.contains(owner(code))) used.insert(code);
+            if (used.contains(code)) grades.push_back(std::move(entry));
+        }
+        for (const auto& [key,value] : annotations.items()) {
+            const auto code = key.substr(0,key.find(':'));
+            if (!blocked.contains(owner(code))) { marks[key] = value; used.insert(code); }
+        }
+        second = std::move(grades);
+        annotations = std::move(marks);
+    }
+    for (const auto& entry : first) if (entry.contains("protocol_code") && entry.contains("work_number"))
+        sent_rows.insert(digest(entry.at("protocol_code").get<std::string>()+":"+std::to_string(entry.at("work_number").get<int>())));
+    Json sent = Json::array(), remaining = Json::array();
+    for (const auto& record : session.at("pages")) {
+        const auto code = record.at("identity").value("code","");
+        if (problems.empty() || record.value("blank",false) || (!record.contains("problem") && used.contains(code))) sent.push_back(record.at("stem"));
+        else remaining.push_back(record.at("stem"));
+    }
+    const bool ready = !sent.empty() && (!first.empty() || !second.empty() || !annotations.empty());
+    Json outbox{{"work_id",work},{"session_sha256",file_digest(directory / "session.json")},{"native_single_round",single_round},
+                {"ready",ready},{"sent_stems",sent},{"remaining",remaining},{"sent_rows",sent_rows},
                 {"first", {{"entries", first}}}, {"second", {{"entries", second}, {"annotations", annotations}}}, {"problems", problems}};
     write_json(directory / "outbox.json", outbox);
-    return {{"ready", outbox.at("ready")}, {"first", first.size()}, {"second", second.size()},
+    return {{"ready", outbox.at("ready")},{"remaining",remaining}, {"first", first.size()}, {"second", second.size()},
             {"annotations", annotations.size()}, {"problems", problems}, {"outbox", std::filesystem::absolute(directory / "outbox.json").string()}};
 }
 
@@ -581,7 +688,7 @@ Json resume_session(const Path& directory, const Path& data, Backend* backend) {
         }
         if (std::filesystem::exists(processing / ".managed.json")) return resume_session(processing,data,backend);
         const auto processed = process_session(directory,processing,data,Json::object(),"",backend);
-        if (!processed.at("ready").get<bool>() || !backend) return processed;
+        if (!backend || !processed.contains("pages")) return processed;
         const auto prepared = prepare_session(processing,data,backend);
         if (!prepared.at("ready").get<bool>()) return prepared;
         return deliver_session(processing,*backend);
@@ -590,7 +697,7 @@ Json resume_session(const Path& directory, const Path& data, Backend* backend) {
     if (managed.value("application","") != "de-station" || !managed.contains("input")) throw std::runtime_error("Нет данных для восстановления обработки");
     const auto state = backend ? Json::object() : (std::filesystem::exists(directory / "state.json") ? read_json(directory / "state.json") : managed.value("initial_state",Json::object()));
     const auto processed = process_session(managed.at("input").get<std::string>(),directory,data,state,managed.value("work_id",""),backend);
-    if (!processed.at("ready").get<bool>() || !backend) return processed;
+    if (!backend || !processed.contains("pages")) return processed;
     const auto prepared = prepare_session(directory,data,backend);
     if (!prepared.at("ready").get<bool>()) return prepared;
     return deliver_session(directory,*backend);

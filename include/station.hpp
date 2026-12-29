@@ -150,9 +150,12 @@ struct Ranked {
 std::vector<Ranked> rank_codes(const Field& cells, const std::vector<std::string>& codes, size_t limit = 8);
 std::vector<int> assign(const std::vector<std::vector<double>>& costs);
 std::vector<double> assignment_margins(const std::vector<std::vector<double>>& costs, const std::vector<int>& assignment);
+void suppress_grid(cv::Mat& gray, const Geometry& geometry, const std::string& type);
+Json device_selection(const Json& devices, const std::string& preferred);
 Json link_pages(const std::vector<Page>& pages, const Geometry& geometry, const Json& codebook,
                 const Json& reserve, const Json& state);
-Json protocol_links(const std::vector<Page>& pages, const Json& chains);
+Json protocol_links(const std::vector<Page>& pages, const Json& chains, const std::set<std::string>& completed = {},
+                    const Json& book = Json::array(), const Json& state = Json::object());
 Json verdicts(const Page& page, const Json& config, const Geometry* geometry = nullptr);
 
 class Scanner {

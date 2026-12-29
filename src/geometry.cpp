@@ -62,6 +62,63 @@ cv::Rect Geometry::cell_rect(const std::string& type, const std::string& field, 
     return rect;
 }
 
+void suppress_grid(cv::Mat& gray, const Geometry& geometry, const std::string& type) {
+    if (gray.type() != CV_8UC1 || gray.size() != geometry.size() || type == "prtcl") return;
+    const auto& layout = geometry.data().at(type);
+    const Json* area = layout.contains("solution_area") ? &layout.at("solution_area") :
+        (type == "blan1" || type == "blan2") ? &geometry.data().at("solution_area") : nullptr;
+    cv::Mat borders(gray.size(),CV_8U,cv::Scalar(0));
+    std::function<void(const Json&,std::string)> mark = [&](const Json& value,const std::string& path) {
+        if (path == "solution_area") return;
+        if (value.is_array() && !value.empty() && value[0].is_array() && value[0].size() == 2 && value[0][0].is_number()) {
+            for (const auto& center : value) cv::rectangle(borders,geometry.cell_rect(type,path,center),cv::Scalar(255),5);
+        } else if (value.is_object() || value.is_array()) {
+            for (const auto& [key,child] : value.items()) mark(child,path.empty() ? key : path+"."+key);
+        }
+    };
+    mark(layout,"");
+    cv::Mat ink, dots(gray.size(),CV_8U,cv::Scalar(0));
+    cv::threshold(gray,ink,224,255,cv::THRESH_BINARY_INV);
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(ink,contours,cv::RETR_LIST,cv::CHAIN_APPROX_SIMPLE);
+    std::vector<cv::Rect> boxes;
+    for (const auto& contour : contours) {
+        const auto box = cv::boundingRect(contour);
+        if (box.width > 3 || box.height > 3 || box.x < 40 || box.y < 40 ||
+            box.br().x+40 >= gray.cols || box.br().y+40 >= gray.rows) continue;
+        const cv::Rect around(box.x-1,box.y-1,box.width+2,box.height+2);
+        if (cv::countNonZero(ink(around)) != cv::countNonZero(ink(box))) continue;
+        double low;
+        cv::minMaxLoc(gray(box),&low);
+        if (low < 90 || low > 220) continue;
+        dots.at<uchar>(box.y+box.height/2,box.x+box.width/2) = static_cast<uchar>(low);
+        boxes.push_back(box);
+    }
+    for (const auto& box : boxes) {
+        const int x = box.x+box.width/2, y = box.y+box.height/2;
+        const bool cell = borders.at<uchar>(y,x) != 0;
+        if (!cell && (!area || x < (*area)[0].get<int>() || y < (*area)[1].get<int>() ||
+            x > (*area)[2].get<int>() || y > (*area)[3].get<int>())) continue;
+        const int tone = dots.at<uchar>(y,x);
+        for (int axis : {0,1}) {
+            int hits = 0;
+            for (int k : {-3,-2,-1,1,2,3}) {
+                const int offset = cvRound(k*(cell ? 2.8 : 1.2)*300/72);
+                bool hit = false;
+                for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+                    const int other = dots.at<uchar>(y+j+axis*offset,x+i+(1-axis)*offset);
+                    if (std::abs(tone-other) <= 24) hit = true;
+                }
+                hits += hit;
+            }
+            if (hits >= (cell ? 4 : 5)) {
+                gray(box).setTo(255,ink(box));
+                break;
+            }
+        }
+    }
+}
+
 Json Alignment::json() const {
     return {{"valid", valid()}, {"layout", layout}, {"matched", matched}, {"expected", expected}, {"residual", residual}};
 }
@@ -232,7 +289,14 @@ Alignment align_page(const cv::Mat& image, const Geometry& geometry, const std::
         const double scale = small.rows / geometry.data().at("page").at("height_pt").get<double>();
         cv::Mat mask;
         cv::threshold(small, mask, 0, 255, cv::THRESH_BINARY_INV | cv::THRESH_OTSU);
-        for (int pass = 0; pass < 3; ++pass) {
+        for (int pass = 0; pass < 4; ++pass) {
+            if (pass == 3) {
+                if (!best.matrix.empty()) break;
+                cv::Mat enhanced;
+                cv::createCLAHE(3.0,{12,12})->apply(small,enhanced);
+                cv::GaussianBlur(enhanced,enhanced,{5,5},1.2);
+                cv::adaptiveThreshold(enhanced,mask,255,cv::ADAPTIVE_THRESH_MEAN_C,cv::THRESH_BINARY_INV,91,5);
+            }
             if (pass == 1) {
                 int side = std::max(3, static_cast<int>(14 * scale / 3) | 1);
                 cv::morphologyEx(mask, mask, cv::MORPH_OPEN, cv::getStructuringElement(cv::MORPH_RECT, {side, side}));

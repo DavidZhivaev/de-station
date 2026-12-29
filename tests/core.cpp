@@ -81,6 +81,16 @@ static cv::Mat barcode(const std::string& text, ZXing::BarcodeFormat format, int
 }
 
 static void alignment_cases(const Geometry& geometry) {
+    cv::Mat paper(geometry.size(),CV_8U,cv::Scalar(255));
+    for (int x = 100; x <= 300; x += 5) paper.at<uchar>(500,x) = 145;
+    paper.at<uchar>(500,200) = 24;
+    paper.at<uchar>(523,203) = 142;
+    cv::line(paper,{250,497},{250,510},cv::Scalar(16),2);
+    const auto rect = geometry.cell_rect("blan1","next",geometry.data().at("blan1").at("next")[0]);
+    for (int i = 0; i < 7; ++i) paper.at<uchar>(rect.y+cvRound(i*2.8*300/72),rect.x) = 155;
+    suppress_grid(paper,geometry,"blan1");
+    require(paper.at<uchar>(500,140)==255 && paper.at<uchar>(rect.y+35,rect.x)==255,"periodic_print_removed");
+    require(paper.at<uchar>(500,200)==24 && paper.at<uchar>(523,203)==142 && paper.at<uchar>(500,250)==16,"handwriting_and_period_preserved");
     for (const auto& type : geometry.types()) {
         const auto upright = sheet(geometry,type);
         for (int angle = 0; angle < 4; ++angle) {
@@ -255,6 +265,26 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
     require(link_pages(replacement,geometry,book,reserve,{{"work_id",work}}).at("ready"),"reserve_override");
     pages[0].fields["next"][0] = digits("9")[0];
     require(!link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"),"wrong_digit_not_averaged");
+    Json issued{{"work_id",work},{"sheet_types",{{b,{{"front","blan1"},{"back","blan2"}}}}}};
+    require(link_pages(pages,geometry,book,reserve,issued).at("ready"),"unique_substitution_issued");
+    auto double_error = pages;
+    double_error[0].fields["next"][1] = digits("8")[0];
+    require(!link_pages(double_error,geometry,book,reserve,issued).at("ready"),"double_error_requires_support");
+    double_error[0].fields["last"] = digits(b);
+    double_error[0].fields["count"] = digits("1");
+    require(link_pages(double_error,geometry,book,reserve,issued).at("ready"),"double_error_independent_last");
+    auto shifted = pages;
+    shifted[0].fields["next"] = digits("100012276721");
+    shifted[0].fields["next"].push_back(empty_field(1)[0]);
+    require(link_pages(shifted,geometry,book,reserve,issued).at("ready"),"unique_deleted_digit");
+    const std::string near = "1000561616169";
+    auto tied = std::vector<Page>{page(a,"tit3n","1005561616169"),page(a,"blan2"),page(near,"blan1"),page(near,"blan2")};
+    issued["sheet_types"][near] = issued["sheet_types"].at(b);
+    const auto unsafe = link_pages(tied,geometry,book,reserve,issued);
+    require(!unsafe.at("ready") && unsafe.at("decisions").at(a).at("status") == "ambiguous_edit","distance_two_tie");
+    tied[0].fields["last"] = digits(near);
+    tied[0].fields["count"] = digits("1");
+    require(link_pages(tied,geometry,book,reserve,issued).at("ready"),"tie_resolved_by_last");
     pages[0].fields["next"][0] = empty_field(1)[0];
     require(link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"),"unreadable_digit_recovered");
     pages[0].fields["next"] = digits(c);
@@ -321,6 +351,10 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
 }
 
 static void scanner_cases(const Path& data) {
+    const auto choices = Json::array({{{"id","a"},{"name","first"}},{{"id","b"},{"name","second"}}});
+    require(!device_selection(choices,"").contains("selected"),"multiple_devices_no_guess");
+    require(device_selection(choices,"b").at("selected")=="second","preferred_after_replug");
+    require(device_selection(Json::array(),"b").at("status")=="unavailable","disconnected");
     Scanner scanner;
     const auto devices = scanner.devices();
     require(!devices.empty(),"sane_test_device");
@@ -355,6 +389,7 @@ static void scanner_cases(const Path& data) {
     const auto journal = read_json(folder / "acquisition.json");
     require(journal.at("status") == "interrupted" && journal.at("incomplete_pair").get<bool>(),"jam_journal");
     require(journal.at("files").size() == 5,"previous_scans_preserved");
+    require(process_session(folder,folder/"waiting",data,Json::object(),"").at("status")=="waiting_for_scanner","no_early_missing");
     unsetenv("DE_TEST_JAM_AFTER");
     std::vector<unsigned char> recovered;
     cv::imencode(".png",image,recovered);
@@ -397,6 +432,11 @@ static void protocol_cases(const Path& data, const Geometry& geometry, const Jso
     auto typo = protocol;
     typo.fields["rows.0.registration"][0] = digits("9")[0];
     require(!protocol_links({typo},Json::array({{{"title",a},{"blanks",Json::array()}}})).at("complete"),"protocol_wrong_digit");
+    const Json completed_chain = Json::array({{{"title",a},{"ready",true},{"blanks",Json::array()}}});
+    const Json issued_titles{{"sheet_types",{{a,{{"front","tit3n"},{"back","blan2"}}}}}};
+    require(protocol_links({typo},completed_chain,{},book,issued_titles).at("complete"),"issued_protocol_edit");
+    const auto skipped = protocol_links({protocol},completed_chain,{digest(proto_code+":1")});
+    require(skipped.at("links").empty() && skipped.at("complete"),"previously_submitted_protocol_row");
     auto other = protocol; other.identity.code = book[4]; other.fields["rows.0.registration"] = digits(b);
     result = protocol_links({protocol,other},Json::array({{{"title",a},{"blanks",Json::array()}},{{"title",b},{"blanks",Json::array()}}}));
     require(result.at("complete") && result.at("links").size() == 2,"same_number_in_different_protocols");
@@ -590,6 +630,36 @@ static void orientation_cases(const Path& data, const Geometry& geometry, const 
         require(pages.size() == 2 && pages[0].at("identity").at("type") == "tit3n" && pages[1].at("identity").at("type") == "blan2","pdf_front_before_back");
         for (const auto& record : pages) require(record.at("identity").at("code").get<std::string>() == code,"pdf_sides_belong_to_same_sheet");
     }
+    const auto root = folder/"session";
+    auto pending = manifest;
+    pending["pages"][0]["problem"] = "unreadable_identity";
+    for (auto& chain : pending["linking"]["chains"]) if (chain["title"] == second) chain["ready"] = false;
+    write_json(root/"session.json",pending);
+    auto partial = make_outbox(root,geometry,state,Json::object());
+    require(partial.at("ready") && partial.at("first")==1 && partial.at("remaining").size()==2,"partial_ready_only");
+    auto subset = read_json(root/"outbox.json");
+    require(subset.at("first").at("entries")[0].at("titul_code")==first,"partial_right_owner");
+    bool failed = false;
+    try { Backend offline("https://127.0.0.1:1/api","test"); deliver_session(root,offline); }
+    catch (const std::exception&) { failed = true; }
+    require(failed && std::filesystem::exists(root/"attempt.json"),"interrupted_delivery_persisted");
+    auto attempt = read_json(root/"attempt.json");
+    require(attempt.at("sources").empty(),"shared_tiff_retained");
+    attempt["status"] = "cleanup_pending";
+    auto& batch = attempt["batches"][0];
+    const auto key = first+".pdf";
+    batch["receipt"] = {{"work_id",work},{"batch_id",batch.at("id")},{"phase","first"},{"request_sha256",batch.at("sha256")},
+        {"status","committed"},{"response",{{"processed",1}}},{"files",Json::array({{{"path",key},{"sha256",std::string(64,'0')},{"bytes",1}}})}};
+    write_json(root/"attempt.json",attempt);
+    bool denied = false;
+    try { cleanup_session(root); } catch (const std::exception&) { denied = true; }
+    require(denied && std::filesystem::exists(manifest.at("pages")[2].at("original").get<std::string>()),"wrong_receipt_blocks_cleanup");
+    batch["receipt"]["files"][0]["sha256"] = batch.at("expected_files").at(key);
+    write_json(root/"attempt.json",attempt);
+    require(cleanup_session(root).at("remaining")==2,"only_pending_remains");
+    require(!std::filesystem::exists(manifest.at("pages")[2].at("original").get<std::string>()) &&
+        std::filesystem::exists(manifest.at("pages")[0].at("original").get<std::string>()),"partial_files_removed");
+    require(process_session(folder/"mixed.tiff",root,data,state,work).at("pages")==2,"resume_skips_sent_frames");
 }
 
 int main(int argc, char** argv) {

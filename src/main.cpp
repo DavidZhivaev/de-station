@@ -14,6 +14,8 @@
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
 
 namespace {
 using namespace de;
@@ -151,9 +153,117 @@ Json submit(const Path& session, const Path& data) {
     return deliver_session(session,connection);
 }
 
+std::string usb_text(const Path& file) {
+    std::ifstream input(file);
+    std::string text;
+    std::getline(input,text);
+    return text;
+}
+
+bool live_printer(const std::string& uri) {
+    if (uri.starts_with("usb:") || uri.starts_with("hp:/usb/")) {
+        const auto start = uri.find("serial=");
+        std::string name = uri.substr(0,uri.find('?'));
+        for (auto pos = name.find("%20"); pos != std::string::npos; pos = name.find("%20")) name.replace(pos,3," ");
+        const Path root("/sys/bus/usb/devices");
+        if (!std::filesystem::exists(root)) return false;
+        for (const auto& entry : std::filesystem::directory_iterator(root)) {
+            const auto serial = usb_text(entry.path()/"serial");
+            const auto model = usb_text(entry.path()/"product");
+            if (start != std::string::npos) {
+                if (!serial.empty() && uri.substr(start+7,uri.find('&',start)-start-7) == serial) return true;
+            } else if (!model.empty() && name.ends_with("/"+model)) return true;
+        }
+        return false;
+    }
+    if (uri.starts_with("ipp://localhost:") || uri.starts_with("ipp://127.0.0.1:")) {
+        const auto part = uri.substr(uri.find(':',6)+1);
+        const auto port = part.substr(0,part.find('/'));
+        if (port.empty() || port.size()>5 || !decimal(port,port.size()) || std::stoi(port)>65535) return false;
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(static_cast<uint16_t>(std::stoi(port)));
+        const auto fd = socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);
+        if (fd < 0) return false;
+        const bool live = connect(fd,reinterpret_cast<sockaddr*>(&address),sizeof(address)) == 0;
+        close(fd);
+        return live;
+    }
+    return uri.starts_with("ipp:") || uri.starts_with("ipps:") || uri.starts_with("socket:") ||
+           uri.starts_with("lpd:") || uri.starts_with("dnssd:");
+}
+
+Json equipment(const std::string& kind) {
+    const Path root = Path(environment("XDG_STATE_HOME",environment("HOME")+"/.local/state"))/"de-station";
+    const auto path = root/(kind+".json");
+    const auto old = std::filesystem::exists(path) ? read_json(path) : Json::object();
+    Json available = Json::array();
+    if (kind == "scanner") {
+        for (const auto& item : Scanner().devices()) {
+            const auto name = item.value("name","");
+            const auto model = item.value("vendor","")+" "+item.value("model","");
+            const auto pos = name.find("libusb:");
+            auto key = name;
+            if (pos != std::string::npos) {
+                unsigned bus = 0, number = 0;
+                if (std::sscanf(name.c_str()+pos,"libusb:%u:%u",&bus,&number) == 2 &&
+                    std::filesystem::exists("/sys/bus/usb/devices")) {
+                    for (const auto& d : std::filesystem::directory_iterator("/sys/bus/usb/devices")) {
+                        if (usb_text(d.path()/"busnum") != std::to_string(bus) || usb_text(d.path()/"devnum") != std::to_string(number)) continue;
+                        const auto serial = usb_text(d.path()/"serial");
+                        key = model+":"+(serial.empty() ? d.path().filename().string() : serial);
+                    }
+                }
+            }
+            available.push_back({{"name",name},{"model",model},{"id",digest(key)}});
+        }
+    } else {
+        std::set<std::string> seen;
+        for (const auto& item : printers()) {
+            const auto& opts = item.at("options");
+            const auto uri = opts.value("device-uri","");
+            const auto reasons = opts.value("printer-state-reasons","");
+            if (opts.value("printer-state","") == "5" || opts.value("printer-is-accepting-jobs","") == "false" ||
+                reasons.find("offline") != std::string::npos || !live_printer(uri) || !seen.insert(uri).second) continue;
+            available.push_back({{"name",item.at("name")},{"id",digest(uri)}});
+        }
+    }
+    auto preferred = old.value("preferred","");
+    const auto previous = old.value("available",Json::array());
+    auto events = old.value("events",Json::array());
+    for (const auto& item : available) {
+        if (std::none_of(previous.begin(),previous.end(),[&](const Json& d){return d.at("id") == item.at("id");}))
+            events.push_back({{"event","connected"},{"id",item.at("id")},{"time",std::time(nullptr)}});
+    }
+    for (const auto& item : previous) {
+        const auto present = std::any_of(available.begin(),available.end(),[&](const Json& d){return d.at("id") == item.at("id");});
+        if (!present) events.push_back({{"event","disconnected"},{"id",item.at("id")},{"time",std::time(nullptr)}});
+        if (!present && item.at("id") == old.value("id","") && (preferred.empty() || preferred == item.at("id"))) preferred = item.at("id");
+    }
+    auto report = device_selection(available,preferred);
+    if (preferred.empty()) preferred = report.value("id","");
+    report["preferred"] = preferred;
+    while (events.size() > 32) events.erase(events.begin());
+    report["events"] = events;
+    if (old.contains("changed_at")) report["changed_at"] = old.at("changed_at");
+    if (report != old) {
+        report["changed_at"] = std::time(nullptr);
+        write_json(path,report);
+    }
+    return report;
+}
+
+std::string selected_device(const std::string& kind) {
+    const auto result = equipment(kind);
+    if (!result.contains("selected")) throw std::runtime_error((result.at("status") == "multiple" ?
+        "Несколько подходящих устройств: " : "Нет подходящего устройства: ")+kind+" "+result.at("available").dump());
+    return result.at("selected");
+}
+
 void help() {
     std::cout << "de-station — обработка экзаменационных бланков\n"
-              << "  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
+              << "  equipment | watch\n  scan <каталог> <число сторон>\n  print <PDF>\n  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
               << "  scan <сканер> <каталог> <число сторон> [настройки.json]\n"
               << "  login <auth.json>\n  refresh\n  logout\n  state <UUID> <state.json>\n"
               << "  process <файл или каталог> <сеанс> [UUID] [state.json]\n"
@@ -172,7 +282,19 @@ int main(int argc, char** argv) {
         recover_sessions();
         const auto data = data_directory(argv[0]);
         Json result;
-        if (command == "profiles" && argc == 2) {
+        if ((command == "equipment" || command == "watch") && argc == 2) {
+            Json previous;
+            do {
+                for (const std::string kind : {"scanner","printer"}) {
+                    try { result[kind] = equipment(kind); }
+                    catch (const std::exception& error) { result[kind] = {{"status","error"},{"message",error.what()}}; }
+                }
+                if (command != "watch") break;
+                if (previous != result) std::cout << result.dump() << std::endl;
+                previous = result;
+                std::this_thread::sleep_for(std::chrono::seconds(4));
+            } while (true);
+        } else if (command == "profiles" && argc == 2) {
             result = Scanner().devices();
         } else if (command == "identify" && argc == 6) result = identify_page(argv[2],data,argv[3],argv[4],argv[5]);
         else if (command == "correct" && argc == 7) result = correct_symbol(argv[2],data,argv[3],argv[4],static_cast<size_t>(std::stoul(argv[5])),argv[6]);
@@ -186,11 +308,17 @@ int main(int argc, char** argv) {
         else if (command == "diagnostics" && argc == 2) result = Scanner().devices(true);
         else if (command == "printers" && argc == 2) result = printers();
         else if (command == "print-options" && argc == 3) result = print_options(argv[2]);
+        else if (command == "print" && argc == 3) result = print_document(selected_device("printer"),argv[2],Json::object());
         else if (command == "print" && argc >= 4 && argc <= 5) result = print_document(argv[2],argv[3],argc == 5 ? read_json(argv[4]) : Json::object());
         else if (command == "print-jobs" && argc == 3) result = print_jobs(argv[2]);
         else if (command == "cancel-print" && argc == 4) { cancel_print(argv[2],std::stoi(argv[3])); result = {{"cancelled",true}}; }
         else if (command == "devices" && argc == 2) result = Scanner().devices();
         else if (command == "options" && argc == 3) result = Scanner().options(argv[2]);
+        else if (command == "scan" && argc == 4) {
+            const auto name = selected_device("scanner");
+            Scanner scanner;
+            result = scanner.scan(name,automatic_scanner_options(scanner,name,data),argv[2],std::stoi(argv[3]));
+        }
         else if (command == "scan" && argc >= 5 && argc <= 6) {
             Scanner scanner;
             Json options = argc == 6 ? read_json(argv[5]) : automatic_scanner_options(scanner,argv[2],data);
