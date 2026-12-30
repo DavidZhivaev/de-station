@@ -1,4 +1,13 @@
-const { app, BrowserWindow, ipcMain, protocol, net, session, nativeImage } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  protocol,
+  net,
+  session,
+  nativeImage,
+  screen,
+} = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
@@ -28,6 +37,9 @@ app.whenReady().then(async () => {
     height: 1080,
     show: false,
     frame: false,
+    movable: false,
+    roundedCorners: false,
+    thickFrame: false,
     resizable: false,
     fullscreenable: false,
     backgroundColor: '#f4f6f8',
@@ -40,6 +52,19 @@ app.whenReady().then(async () => {
     },
   });
   window.setMenu(null);
+  const lockWindow = () => {
+    if (window.isDestroyed() || !window.isVisible() || window.isMinimized()) return;
+    const area = screen.getPrimaryDisplay().workArea;
+    const bounds = window.getBounds();
+    if (['x', 'y', 'width', 'height'].some((key) => bounds[key] !== area[key]))
+      window.setBounds(area);
+  };
+  window.on('will-move', (event) => event.preventDefault());
+  window.on('move', lockWindow);
+  window.on('resize', lockWindow);
+  window.on('restore', lockWindow);
+  window.on('unmaximize', () => setTimeout(lockWindow, 0));
+  screen.on('display-metrics-changed', lockWindow);
   window.maximize();
   window.on('unmaximize', () => window.maximize());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -134,6 +159,7 @@ app.whenReady().then(async () => {
   window.once('ready-to-show', () => {
     window.maximize();
     window.show();
+    lockWindow();
   });
   await window.loadFile(path.join(__dirname, 'index.html'), {
     query: preview ? { preview: '1' } : {},

@@ -84,7 +84,7 @@ function titlebar() {
   return `<div class="titlebar"><img src="assets/icon.svg" alt=""><span>Станция обработки${preview ? ' (пример интерфейса)' : ''}</span><div class="window-actions"><button data-action="minimize" aria-label="Свернуть">${icon('minimize')}</button><button data-action="close" aria-label="Закрыть">${icon('close')}</button></div></div>`;
 }
 function navItem(id, title, symbol, reason = '') {
-  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}>${icon(symbol)}<span>${title}</span></button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
+  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}><img class="nav-symbol" src="assets/nav/${id}.svg" alt=""><span>${title}</span></button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
 }
 let renderedPage = '';
 let worksLoaded = false,
@@ -116,14 +116,11 @@ function pageHeader() {
   const locked = state.scanning || state.processing;
   if (page === 'scanning') {
     title = 'Сканирование материалов';
-    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', 'white', locked || !state.scan.pages.length)}${button(`Спорные (${state.scan.disputes})`, 'disputes', '', locked || !state.scan.disputes)}${button(state.scanning ? 'Отменить' : 'Сканировать', state.scanning ? 'stopScan' : 'scan', state.scanning ? 'red' : '', state.processing || (!state.scanning && state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024))}${button('Отправить', 'submit', 'green', locked || !state.scan.ready || state.scan.disputes > 0)}</div>`;
+    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', 'white', locked || !state.scan.pages.length)}${button(`Спорные (${state.scan.disputes})`, 'disputes', '', locked || !state.scan.disputes)}${button('Сканировать', 'scan', '', state.scanning || state.processing || (state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024))}${button('Отправить', 'submit', 'green', locked || !state.scan.ready || state.scan.disputes > 0)}</div>`;
   }
   if (page === 'printing') {
     title = 'Печать бланков';
-    actions =
-      state.printing?.key === 'extra'
-        ? button('Отменить', 'cancelPrint', 'red extra-action')
-        : button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
+    actions = button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
   }
   if (page === 'works' && worksLoaded)
     actions = button(
@@ -142,6 +139,8 @@ function pageHeader() {
     );
   }
   if (page === 'trials') title = 'Апробация оборудования';
+  if (state.printing && ['printing', 'trials'].includes(page))
+    actions += button('Остановить печать', 'cancelPrint', 'red');
   if (page === 'history') {
     title = 'Логи событий';
     actions = button('Скачать', 'exportHistory');
@@ -214,7 +213,7 @@ function protocolContent() {
           '</td><td><div class="row-actions">' +
           button('Протокол', 'protocol-file', '', !row.has_protocol, 'data-id="' + row.id + '"') +
           button(
-            '<i class="app-icon delete" aria-hidden="true"></i>',
+            'Удалить',
             'clear-group',
             'red',
             !row.blanks || state.scanning || state.processing,
@@ -226,7 +225,7 @@ function protocolContent() {
       '<tr><td colspan="9" class="loading-row">' +
         (protocolLoading ? 'Загрузка протокола...' : 'Нет групп в работе') +
         '</td></tr>') +
-    '</tbody><tfoot><tr><td>Итого в аудитории</td><td>' +
+    '</tbody><tfoot><tr><td>Итого</td><td>' +
     sums.received +
     '</td><td>' +
     sums.declared +
@@ -261,21 +260,19 @@ function trialsContent() {
             Boolean(state.printing) || state.processing,
             'data-id="' + row.id + '"',
           ) +
-          (state.printing?.key === 'trial-' + row.id
-            ? button('Отменить', 'cancelPrint', 'red')
-            : button(
-                'Печать',
-                'trial-print',
-                '',
-                Boolean(state.printing) || state.processing,
-                'data-id="' + row.id + '"',
-              )) +
+          button(
+            'Печать',
+            'trial-print',
+            '',
+            Boolean(state.printing) || state.processing,
+            'data-id="' + row.id + '"',
+          ) +
           '</div></td></tr>',
       )
       .join('') +
     '</tbody></table></div></section><section class="trial-scanner"><div><h2>Апробация сканирования</h2><p>Для проверки сканера выполните тестовую печать (подойдёт и любой другой бланк), далее положите его в сканер, выполните сканирование. Далее станция автоматически проверит корректность центровки и распознавания.</p></div>' +
     button(
-      state.trialScanning ? 'Проверка...' : 'Сканировать',
+      'Сканировать',
       'trial-scan',
       '',
       state.processing || state.scanning || Boolean(state.printing),
@@ -290,15 +287,14 @@ function content() {
   if (page === 'works')
     return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
-    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : 'Duplex, 300 DPI'}</span></footer></section>`;
+    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span>${state.scanning ? button('Остановить сканирование', 'stopScan', 'red') : ''}<span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : 'Duplex, 300 DPI'}</span></footer></section>`;
   if (page === 'printing')
     return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th></th></tr></thead><tbody>${
       state.groups.length
         ? state.groups
 
             .map((group) => {
-              const active = state.printing?.key === String(group.id);
-              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${active ? button('Отменить', 'cancelPrint', 'red') : button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
+              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
             })
             .join('')
         : '<tr><td colspan="4" class="loading-row">В этой работе нет комплектов</td></tr>'
@@ -325,12 +321,32 @@ function modal(title, body, footer, wide = false) {
 function showExtra() {
   modal(
     'Дополнительные бланки',
-    '<p>Укажите количество двусторонних бланков решений. Для каждого будет выдан новый номер.</p><div class="count-control"><button data-action="decrement" aria-label="Уменьшить">−</button><input class="form-control" id="extra-count" type="number" min="1" max="200" value="5" aria-label="Количество бланков"><button data-action="increment" aria-label="Увеличить">+</button></div><p class="verify-help">От 1 до 200 бланков</p>',
+    '<div class="extra-form"><label for="extra-count">Количество доп. бланков <span class="required-mark">*</span></label><div class="extra-presets">' +
+      [25, 50, 75, 100, 125, 150, 175, 200]
+        .map((count) =>
+          button(
+            String(count),
+            'extra-preset',
+            count === 25 ? '' : 'white',
+            false,
+            'data-count="' + count + '"',
+          ),
+        )
+        .join('') +
+      '</div><input class="form-control" id="extra-count" type="number" min="1" max="200" placeholder="Своё количество" autocomplete="off"></div>',
     button('Отмена', 'dismiss', 'white') +
-      button('Скачать', 'extra-download', 'white') +
-      button('Печать', 'extra-print'),
+      button('Печать', 'extra-print') +
+      button('Скачать', 'extra-download'),
   );
+  const dialog = modalRoot.querySelector('.station-dialog');
+  dialog.classList.add('extra-dialog');
+  dialog.dataset.count = '25';
+  const row = dialog.querySelector('.extra-presets');
+  const buttons = [...row.children];
+  const count = Math.max(1, Math.min(buttons.length, Math.floor((row.clientWidth + 8) / 56)));
+  buttons.slice(count).forEach((button) => button.remove());
 }
+
 let verifyPage;
 function showVerification() {
   verifyPage = state.scan.pages.find((p) => p.disputed);
@@ -553,6 +569,16 @@ async function handle(action, target) {
     return;
   }
   if (action === 'extra') return showExtra();
+  if (action === 'extra-preset') {
+    const dialog = modalRoot.querySelector('.extra-dialog');
+    dialog.dataset.count = target.dataset.count;
+    dialog.querySelector('#extra-count').value = '';
+    dialog.querySelectorAll('.extra-presets .btn').forEach((button) => {
+      button.classList.toggle('btn-primary', button === target);
+      button.classList.toggle('btn-outline-primary', button !== target);
+    });
+    return;
+  }
   if (action === 'increment' || action === 'decrement') {
     const input = document.querySelector('#extra-count');
     input.value = Math.max(
@@ -562,7 +588,10 @@ async function handle(action, target) {
     return;
   }
   if (action === 'extra-download' || action === 'extra-print') {
-    const extra = Number(document.querySelector('#extra-count').value);
+    const extra = Number(
+      document.querySelector('#extra-count').value.trim() ||
+        modalRoot.querySelector('.extra-dialog').dataset.count,
+    );
     if (!Number.isInteger(extra) || extra < 1 || extra > 200) {
       document.querySelector('#modal-error').textContent = 'Допустимо от 1 до 200 бланков';
       return;
@@ -650,6 +679,15 @@ document.addEventListener('submit', async (event) => {
     document.querySelector('#login-error').textContent = error.message;
     form.querySelector('button').disabled = false;
   }
+});
+document.addEventListener('input', (event) => {
+  if (event.target.id !== 'extra-count') return;
+  const dialog = modalRoot.querySelector('.extra-dialog');
+  dialog.querySelectorAll('.extra-presets .btn').forEach((button) => {
+    const selected = !event.target.value.trim() && button.dataset.count === dialog.dataset.count;
+    button.classList.toggle('btn-primary', selected);
+    button.classList.toggle('btn-outline-primary', !selected);
+  });
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') modalRoot.innerHTML = '';

@@ -5,3 +5,5 @@
 Шрифты Lato: SIL Open Font License 1.1, см. Lato-LICENSE.txt.
 Исходные права и условия сторонних компонентов сохраняются.
 Bootstrap: The Bootstrap Authors, MIT, см. Bootstrap-LICENSE.txt.
+
+Значки меню: Lucide, https://lucide.dev, условия в Lucide-LICENSE.txt.
