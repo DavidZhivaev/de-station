@@ -4,7 +4,14 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { Worker } = require('node:worker_threads');
-const { shortName, scanView, atomicJson, readJson, allowedWork } = require('./model.cjs');
+const {
+  shortName,
+  scanView,
+  fieldBounds,
+  atomicJson,
+  readJson,
+  allowedWork,
+} = require('./model.cjs');
 
 class Controller {
   constructor(root, downloads, publish) {
@@ -291,6 +298,27 @@ class Controller {
     const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
     this.images = new Map((manifest.pages || []).map((p) => [p.stem, p]));
     this.state.scan = scanView(manifest);
+    const geometry = await readJson(
+      path.join(
+        process.env.DE_DATA ||
+          path.join(os.homedir(), '.local/share/de-station/current/share/de-station'),
+        'geometry.json',
+      ),
+      {},
+    );
+    for (const page of this.state.scan.pages) {
+      const record = this.images.get(page.stem);
+      page.crops = {};
+      if (!record?.image) continue;
+      for (const field of Object.keys(page.fields)) {
+        const bounds = fieldBounds(geometry, page.type, field);
+        if (bounds)
+          page.crops[field] = {
+            bounds,
+            url: 'station://field/' + page.stem + '?field=' + encodeURIComponent(field),
+          };
+      }
+    }
     this.emit();
   }
 
@@ -439,10 +467,41 @@ class Controller {
     return this.state;
   }
 
-  async verify({ stem, field, index, value, type, code }) {
+  async verify({ stem, field, index, value, type, code, edits }) {
     if (this.state.scanning || this.state.processing || !this.images.has(stem))
       throw new Error('Дождитесь обработки сканов');
     const output = path.join(this.session, 'output');
+    if (edits) {
+      const fields = this.images.get(stem).fields || {};
+      if (
+        !Array.isArray(edits) ||
+        edits.length > 2000 ||
+        !edits.every(
+          (edit) =>
+            typeof edit.field === 'string' &&
+            Array.isArray(fields[edit.field]) &&
+            typeof edit.value === 'string' &&
+            (edit.value === '' ||
+              (edit.value.length === fields[edit.field].length && /^\d+$/.test(edit.value))),
+        )
+      )
+        throw new Error('Проверьте количество цифр в каждом поле');
+      this.state.processing = true;
+      this.emit();
+      try {
+        for (const edit of edits)
+          for (const [index, symbol] of Array.from(
+            { length: fields[edit.field].length },
+            (_, index) => edit.value[index] || '',
+          ).entries())
+            await this.run(['correct', output, stem, edit.field, index, symbol]);
+        await this.log('Подтверждён спорный бланк', stem);
+      } finally {
+        this.state.processing = false;
+        await this.loadScan();
+      }
+      return this.state;
+    }
     if (field) {
       if (
         typeof field !== 'string' ||
@@ -658,7 +717,7 @@ class Controller {
           `${r.time ? new Date(r.time).toLocaleString('ru-RU') : 'Время не определено'}  ${r.event}\n${r.details}`,
       )
       .join('\n\n');
-    const destination = path.join(this.downloads, `DE-Станция-журнал-${Date.now()}.txt`);
+    const destination = path.join(this.downloads, `Станция-обработки-журнал-${Date.now()}.txt`);
     await fs.mkdir(this.downloads, { recursive: true });
     await fs.writeFile(destination, text, { mode: 0o600, flag: 'wx' });
     return { message: 'Журнал сохранён в папку «Загрузки»' };

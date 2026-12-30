@@ -21,7 +21,7 @@ const icons = {
   scan: 'scanner',
   print: 'printer',
   history: 'timer',
-  close: 'input-clean',
+  close: 'kege-cross',
   minimize: 'kege-line',
   logout: 'ending',
   right: 'arrow-right',
@@ -61,7 +61,11 @@ async function call(action, data = {}) {
 function toast(message, error = false) {
   const element = document.createElement('div');
   element.className = `toast show${error ? ' failure' : ''}`;
-  element.textContent = message;
+  element.setAttribute('role', error ? 'alert' : 'status');
+  const body = document.createElement('div');
+  body.className = 'toast-body';
+  body.textContent = message;
+  element.append(body);
   document.querySelector('#toasts').append(element);
   setTimeout(() => element.remove(), 6500);
 }
@@ -89,11 +93,11 @@ function render() {
   const tableScroll = preserve ? document.querySelector('.table-scroll')?.scrollTop || 0 : 0;
   if (!state.initialized) return;
   if (!state.authenticated) {
-    app.innerHTML = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><h1>Авторизация</h1></div><div class="field"><label for="login-name">Логин</label><input class="form-control" id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input class="form-control" id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Учётная запись Digital Examen<br>Авторизация действует 14 дней</div></form></main>`;
+    app.innerHTML = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><h1>Авторизация</h1></div><div class="field"><label for="login-name">Логин</label><input class="form-control" id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input class="form-control" id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Авторизация действует 14 дней</div></form></main>`;
     return;
   }
   if (!state.selected && ['scanning', 'printing'].includes(page)) page = 'works';
-  app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', unavailable('scanner'))}${navItem('printing', 'Печать', 'print', unavailable('printer'))}${navItem('history', 'История', 'history')}</nav><div class="sidebar-bottom app-sidebar-settings-cont"><div class="user app-sidebar-settings-wrapper"><strong>${esc(state.user || 'Оператор')}</strong><button data-action="logout" title="Выйти" aria-label="Выйти">${icon('logout')}</button></div></div></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
+  app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', unavailable('scanner'))}${navItem('printing', 'Печать', 'print', unavailable('printer'))}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
 
   const grid = document.querySelector('.scan-grid');
   const table = document.querySelector('.table-scroll');
@@ -128,10 +132,11 @@ function pageHeader() {
   return `<header class="page-header"><div class="page-header-title"><h1>${title}</h1></div><div class="page-header-actions">${actions}</div></header>`;
 }
 function pagination(count, server = false) {
-  const current = server ? workOffset / 12 : tablePage,
-    hasNext = server ? nextWorks !== null : (tablePage + 1) * 9 < count;
-  return `<footer class="pagination"><span class="page-info">${count ? `${current * (server ? 12 : 9) + 1}–${server ? workOffset + works.length : Math.min(count, (current + 1) * 9)}` : '0'}${server ? '' : ` из ${count}`}</span><button class="page-link" data-action="prev" aria-label="Предыдущая страница" ${current === 0 ? 'disabled' : ''}>${icon('left')}</button><button class="page-link active" aria-current="page">${current + 1}</button><button class="page-link" data-action="next" aria-label="Следующая страница" ${hasNext ? '' : 'disabled'}>${icon('right')}</button></footer>`;
+  return server && nextWorks !== null
+    ? '<footer class="pagination">' + button('Показать ещё', 'more-works', 'white') + '</footer>'
+    : '';
 }
+
 function content() {
   if (page === 'works')
     return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th></th></tr></thead><tbody>${loadingWorks ? '<tr><td colspan="4" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td class="actions-cell">${state.selected?.id === work.id ? button(icon('check') + 'Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="4" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
@@ -141,7 +146,7 @@ function content() {
     return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th></th></tr></thead><tbody>${
       state.groups.length
         ? state.groups
-            .slice(tablePage * 9, (tablePage + 1) * 9)
+
             .map((group) => {
               const active = state.printing?.key === String(group.id);
               return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${active ? button('Отменить', 'cancelPrint', 'red') : button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
@@ -152,7 +157,7 @@ function content() {
   if (page === 'history')
     return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Событие</th><th>Дата-время</th></tr></thead><tbody>${
       state.history
-        .slice(tablePage * 9, (tablePage + 1) * 9)
+
         .map(
           (event) =>
             `<tr><td><span class="history-event">${esc(event.event === 'Ошибка' ? 'Ошибка: ' + event.details.replace(/^\w+: /, '') : event.event)}</span></td><td class="history-time">${date(event.time)}</td></tr>`,
@@ -185,27 +190,64 @@ function showVerification() {
     toast('Все спорные бланки обработаны');
     return;
   }
-  const fields = Object.entries(verifyPage.fields || {})
-    .flatMap(([name, cells]) => cells.map((cell, index) => ({ name, index, cell })))
-    .filter(
-      ({ cell }) =>
-        cell.disagreement ||
-        (Math.max(0, ...Object.values(cell.probs || {})) < 0.98 && !cell.empty),
-    );
-  const fieldOptions = fields
-    .map(
-      (f) =>
-        `<option value="${esc(JSON.stringify({ field: f.name, index: f.index }))}">${esc(fieldName(f.name))}: ячейка ${f.index + 1}</option>`,
-    )
-    .join('');
+  const fields = Object.entries(verifyPage.fields || {}).filter(
+    ([name, cells]) =>
+      cells.length && ['next', 'last', 'reserve', 'registration'].includes(name.split('.')[0]),
+  );
   modal(
-    'Проверка спорных бланков',
-    `<div class="verify-layout"><div><div class="section-caption">ИСХОДНОЕ ИЗОБРАЖЕНИЕ</div><div class="original">${verifyPage.demo && !verifyPage.demoImage ? demoSheet() : `<img src="${verifyPage.demoImage || verifyPage.original}" alt="Исходный скан">`}</div></div><div><div class="section-caption">РАСПОЗНАВАНИЕ</div><div class="verify-counter">Осталось проверить: ${state.scan.disputes}</div><div class="field"><label for="verify-field">Поле</label><select class="form-select" id="verify-field"><option value="identity">Номер и тип бланка</option>${fieldOptions}</select></div><div id="verify-inputs">${identityInputs()}</div><div id="probabilities"></div><p class="verify-help">Исправьте значение по исходному изображению и подтвердите. Номер проверяется по списку бланков работы.</p></div></div>`,
+    'Проверьте распознавание',
+    '<p class="verify-counter">Осталось проверить: ' +
+      state.scan.disputes +
+      '</p>' +
+      (fields.length
+        ? fields
+            .map(([name, cells]) => {
+              const values = cells.map((cell) =>
+                cell.empty
+                  ? ['', 0]
+                  : Object.entries(cell.probs || {}).sort((a, b) => b[1] - a[1])[0] || ['?', 0],
+              );
+              return (
+                '<section class="review-field"><h3>' +
+                esc(fieldName(name)) +
+                '</h3>' +
+                (verifyPage.crops?.[name]
+                  ? '<img class="field-crop" src="' +
+                    esc(verifyPage.crops[name].url) +
+                    '" alt="Исходное рукописное поле">'
+                  : '<p>Фрагмент поля недоступен</p>') +
+                '<div class="cell-confidence">' +
+                values
+                  .map(
+                    ([value, chance]) =>
+                      '<div class="confidence ' +
+                      (chance >= 0.85 ? 'high' : chance >= 0.65 ? 'medium' : 'low') +
+                      '"><strong>' +
+                      esc(value) +
+                      '</strong><small>' +
+                      Math.round(chance * 100) +
+                      '%</small></div>',
+                  )
+                  .join('') +
+                '</div>' +
+                '<label>Исправьте при необходимости (' +
+                cells.length +
+                ' цифр)<input class="form-control review-value" data-field="' +
+                esc(name) +
+                '" inputmode="numeric" maxlength="' +
+                cells.length +
+                '" value="' +
+                esc(values.map((v) => v[0]).join('')) +
+                '"></label></section>'
+              );
+            })
+            .join('')
+        : identityInputs()),
     button('Закрыть', 'dismiss', 'white') + button('Подтвердить', 'confirm-verify'),
     true,
   );
-  updateProbabilities();
 }
+
 function fieldName(name) {
   const names = {
     next: 'Номер следующего бланка',
@@ -229,31 +271,16 @@ function fieldName(name) {
 function identityInputs() {
   return `<div class="field"><label for="verify-code">Номер бланка</label><input class="form-control" id="verify-code" value="${esc(verifyPage.code)}" inputmode="numeric" maxlength="13"></div><div class="field"><label for="verify-type">Тип бланка</label><input class="form-control" id="verify-type" value="${esc(verifyPage.type || 'blan1')}" maxlength="5"></div>`;
 }
-function updateProbabilities() {
-  const select = document.querySelector('#verify-field');
-  if (!select) return;
-  let probs = {};
-  if (select.value !== 'identity') {
-    const { field, index } = JSON.parse(select.value);
-    probs = verifyPage.fields[field][index].probs || {};
-  }
-  document.querySelector('#probabilities').innerHTML = `<div class="probabilities">${Object.entries(
-    probs,
-  )
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 5)
-    .map(
-      ([value, chance], i) =>
-        `<div class="probability ${i === 0 ? 'first' : ''}"><strong>${esc(value)}</strong><small>${(chance * 100).toFixed(1)}%</small></div>`,
-    )
-    .join('')}</div>`;
-}
-async function loadWorks() {
+async function loadWorks(append = false) {
+  if (loadingWorks) return;
+  if (!append) workOffset = 0;
   loadingWorks = true;
   render();
   try {
     const result = await call('works', { offset: workOffset });
-    works = result.items;
+    works = append
+      ? [...new Map([...works, ...result.items].map((work) => [work.id, work])).values()]
+      : result.items;
     nextWorks = result.next;
   } catch (error) {
     toast(error.message, true);
@@ -291,6 +318,11 @@ async function handle(action, target) {
         toast(error.message, true);
       }
     }
+    return;
+  }
+  if (action === 'more-works') {
+    workOffset = nextWorks;
+    await loadWorks(true);
     return;
   }
   if (action === 'next' || action === 'prev') {
@@ -368,14 +400,13 @@ async function handle(action, target) {
   if (action === 'confirm-verify') {
     target.disabled = true;
     try {
-      const field = document.querySelector('#verify-field').value;
-      const data =
-        field === 'identity'
-          ? {
-              type: document.querySelector('#verify-type').value,
-              code: document.querySelector('#verify-code').value,
-            }
-          : { ...JSON.parse(field), value: document.querySelector('#verify-value').value };
+      const entries = [...document.querySelectorAll('.review-value')];
+      const data = entries.length
+        ? { edits: entries.map((input) => ({ field: input.dataset.field, value: input.value })) }
+        : {
+            type: document.querySelector('#verify-type').value,
+            code: document.querySelector('#verify-code').value,
+          };
       await call('verify', { stem: verifyPage.stem, ...data });
       showVerification();
       render();
@@ -383,18 +414,6 @@ async function handle(action, target) {
       document.querySelector('#modal-error').textContent = error.message;
       target.disabled = false;
     }
-    return;
-  }
-  if (action === 'logout')
-    return modal(
-      'Выйти из программы',
-      '<p>Авторизация и выбор работы будут сброшены. Неотправленные сканы сохранятся на компьютере.</p>',
-      button('Отмена', 'dismiss', 'white') + button('Выйти', 'confirmed-logout'),
-    );
-  if (action === 'confirmed-logout') {
-    await call('logout');
-    modalRoot.innerHTML = '';
-    render();
     return;
   }
   if (['scan', 'stopScan', 'submit', 'cancelPrint', 'exportHistory'].includes(action)) {
@@ -426,14 +445,6 @@ document.addEventListener('submit', async (event) => {
     document.querySelector('#login-error').textContent = error.message;
     form.querySelector('button').disabled = false;
   }
-});
-document.addEventListener('change', (event) => {
-  if (event.target.id !== 'verify-field') return;
-  document.querySelector('#verify-inputs').innerHTML =
-    event.target.value === 'identity'
-      ? identityInputs()
-      : '<div class="field"><label for="verify-value">Верное значение</label><input class="form-control" id="verify-value" maxlength="1" autocomplete="off"></div>';
-  updateProbabilities();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') modalRoot.innerHTML = '';
@@ -469,8 +480,6 @@ window.showPreview = async (screen) => {
   render();
   if (screen === 'verify') {
     showVerification();
-    document.querySelector('#verify-field').selectedIndex = 1;
-    document.querySelector('#verify-field').dispatchEvent(new Event('change', { bubbles: true }));
   }
   if (screen === 'extra') showExtra();
 };

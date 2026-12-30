@@ -34,7 +34,21 @@ const state = {
       demo: true,
       demoImage,
       disputed: [4, 12].includes(i),
-      fields: { next: [{ probs: { 5: 0.61, 3: 0.26, 6: 0.09 }, disagreement: true }] },
+      fields: {
+        next: [...'3581198541120'].map((digit, index) => ({
+          probs: index === 4 ? { 1: 0.61, 7: 0.26, 6: 0.09 } : { [digit]: 0.99 },
+          disagreement: index === 4,
+        })),
+      },
+      crops: process.env.DE_PREVIEW_FIELD
+        ? {
+            next: {
+              url:
+                'data:image/png;base64,' +
+                fs.readFileSync(process.env.DE_PREVIEW_FIELD).toString('base64'),
+            },
+          }
+        : {},
     })),
     disputes: 2,
     ready: false,

@@ -2,7 +2,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 const actions = new Set([
   'initialize',
   'login',
-  'logout',
   'works',
   'select',
   'scan',

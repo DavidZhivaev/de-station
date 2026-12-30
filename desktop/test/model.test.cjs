@@ -135,3 +135,51 @@ test('перезапуск после квитанции открывает но
     await fs.rm(folder, { recursive: true, force: true });
   }
 });
+
+test('фрагмент поля использует геометрию выровненного скана', () => {
+  const { fieldBounds } = require('../model.cjs');
+  const geometry = {
+    ref_width: 100,
+    ref_height: 100,
+    cell_width: 20,
+    cell_height: 10,
+    cell_margin_fraction: 0,
+    blan1: {
+      next: [
+        [20, 30],
+        [40, 30],
+      ],
+    },
+  };
+  assert.deepEqual(fieldBounds(geometry, 'blan1', 'next'), { x: 6, y: 21, width: 48, height: 18 });
+  assert.equal(fieldBounds(geometry, 'missing', 'next'), null);
+  assert.equal(fieldBounds(geometry, 'blan1', 'absent'), null);
+  assert.equal(fieldBounds({ ...geometry, blan1: { next: [[NaN, 30]] } }, 'blan1', 'next'), null);
+});
+
+test('проверка полей отклоняет весь неверный набор до исправлений', async () => {
+  const { Controller } = require('../controller.cjs');
+  const controller = new Controller('/tmp/station-review-test', '/tmp', () => {});
+  controller.session = '/tmp/station-review-test/session';
+  controller.images.set('page', { fields: { next: Array(13).fill({}) } });
+  let calls = 0;
+  controller.run = async () => {
+    calls++;
+  };
+  await assert.rejects(
+    controller.verify({
+      stem: 'page',
+      edits: [
+        { field: 'next', value: '1234567890123' },
+        { field: 'next', value: 'bad' },
+      ],
+    }),
+    /количество цифр/,
+  );
+  assert.equal(calls, 0);
+  controller.loadScan = async () => {};
+  controller.log = async () => {};
+  await controller.verify({ stem: 'page', edits: [{ field: 'next', value: '' }] });
+  assert.equal(calls, 13);
+  assert.equal(controller.state.processing, false);
+});

@@ -7,7 +7,9 @@ const { Controller } = require('./controller.cjs');
 protocol.registerSchemesAsPrivileged([
   { scheme: 'station', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
-app.setName('DE Станция');
+if (!app.commandLine.hasSwitch('user-data-dir'))
+  app.setPath('userData', path.join(app.getPath('appData'), 'DE Станция'));
+app.setName('Станция обработки');
 const preview = process.argv.includes('--preview');
 if (!app.requestSingleInstanceLock()) app.quit();
 let window, controller;
@@ -21,7 +23,7 @@ app.on('second-instance', () => {
 app.whenReady().then(async () => {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'assets/icon.png'));
   window = new BrowserWindow({
-    title: 'DE Станция',
+    title: 'Станция обработки',
     width: 1920,
     height: 1080,
     show: false,
@@ -55,7 +57,6 @@ app.whenReady().then(async () => {
   const actions = new Set([
     'initialize',
     'login',
-    'logout',
     'works',
     'select',
     'scan',
@@ -99,12 +100,29 @@ app.whenReady().then(async () => {
       return new Response('', { status: 404 });
     const record = controller.images.get(stem);
     if (!record) return new Response('', { status: 404 });
-    const file =
-      url.hostname === 'original'
-        ? record.original
-        : record.preview || record.image || record.original;
+    const file = ['original', 'field'].includes(url.hostname)
+      ? record.original
+      : record.preview || record.image || record.original;
     if (!file || !path.resolve(file).startsWith(path.resolve(controller.session) + path.sep))
       return new Response('', { status: 403 });
+    if (url.hostname === 'field') {
+      const page = controller.state.scan.pages.find((p) => p.stem === stem);
+      const crop = page?.crops?.[url.searchParams.get('field')];
+      if (
+        !crop ||
+        !record.image ||
+        !path.resolve(record.image).startsWith(path.resolve(controller.session) + path.sep)
+      )
+        return new Response('', { status: 404 });
+      const image = nativeImage.createFromPath(record.image);
+      const size = image.getSize();
+      const b = crop.bounds;
+      if (b.x + b.width > size.width || b.y + b.height > size.height)
+        return new Response('', { status: 404 });
+      return new Response(image.crop(b).toPNG(), {
+        headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' },
+      });
+    }
     return net.fetch(pathToFileURL(file).href);
   });
   window.once('ready-to-show', () => {

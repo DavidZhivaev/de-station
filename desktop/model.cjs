@@ -99,3 +99,36 @@ function allowedWork(id) {
 }
 
 module.exports = { shortName, scanView, atomicJson, readJson, allowedWork };
+
+function fieldBounds(geometry, type, field) {
+  const points = field.split('.').reduce((value, key) => value?.[key], geometry[type]);
+  if (
+    !Array.isArray(points) ||
+    !points.length ||
+    !points.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+  )
+    return null;
+  const key =
+    type +
+    '.' +
+    field
+      .split('.')
+      .filter((p) => !/^\d+$/.test(p))
+      .join('.');
+  const size = geometry.cell_sizes?.[key] || [geometry.cell_width, geometry.cell_height];
+  const fraction = 1 + 2 * (geometry.cell_margin_fraction ?? 0.06);
+  const width = Math.max(1, Math.round(size[0] / fraction));
+  const height = Math.max(1, Math.round(size[1] / fraction));
+  const x = Math.max(0, Math.min(...points.map((p) => Math.round(p[0] - width / 2))) - 4);
+  const y = Math.max(0, Math.min(...points.map((p) => Math.round(p[1] - height / 2))) - 4);
+  const right = Math.min(
+    geometry.ref_width,
+    Math.max(...points.map((p) => Math.round(p[0] - width / 2) + width)) + 4,
+  );
+  const bottom = Math.min(
+    geometry.ref_height,
+    Math.max(...points.map((p) => Math.round(p[1] - height / 2) + height)) + 4,
+  );
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+}
+module.exports.fieldBounds = fieldBounds;
