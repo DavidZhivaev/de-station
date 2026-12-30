@@ -68,6 +68,7 @@ app.whenReady().then(async () => {
     'cancelPrint',
     'history',
     'exportHistory',
+    'printGroups',
     'protocol',
     'protocolFile',
     'clearGroup',

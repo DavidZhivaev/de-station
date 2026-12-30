@@ -13,6 +13,7 @@ const actions = new Set([
   'cancelPrint',
   'history',
   'exportHistory',
+  'printGroups',
   'protocol',
   'protocolFile',
   'clearGroup',

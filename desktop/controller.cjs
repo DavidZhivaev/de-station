@@ -436,6 +436,19 @@ class Controller {
     );
   }
 
+  async printGroups() {
+    if (!this.state.selected) throw new Error('Не выбрана работа');
+    const id = this.state.selected.id;
+    const card = await this.request('/works/' + id + '/station/print');
+    if (this.state.selected?.id !== id) return this.state;
+    this.state.groups = card.groups;
+    this.settings.groups ||= {};
+    this.settings.groups[id] = card.groups;
+    await atomicJson(this.settingsPath, this.settings);
+    this.emit();
+    return this.state;
+  }
+
   async select({ work }) {
     allowedWork(work?.id);
     if (this.state.scanning || this.state.processing || this.state.printing)

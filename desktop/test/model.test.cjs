@@ -250,3 +250,25 @@ test('локальный протокол объединяет подтверж�
   assert.equal(controller.mergeProtocol(result).rows[0].blanks, 2);
   assert.equal(controller.mergeProtocol(result).rows[0].extra, 1);
 });
+
+test('обновление комплектов не сбрасывает очередь сканирования', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Controller } = require('../controller.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-groups-'));
+  try {
+    const controller = new Controller(folder, folder, () => {});
+    controller.state.selected = { id: 'work', title: 'Работа' };
+    controller.state.scan.pages = [{ stem: 'unsent' }];
+    controller.session = '/private/current-session';
+    controller.request = async () => ({ groups: [{ id: 1, status: 'ready' }] });
+    await controller.printGroups();
+    assert.equal(controller.state.groups[0].status, 'ready');
+    assert.equal(controller.state.scan.pages[0].stem, 'unsent');
+    assert.equal(controller.session, '/private/current-session');
+    assert.equal(controller.state.history.length, 0);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});

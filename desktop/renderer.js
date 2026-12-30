@@ -461,6 +461,10 @@ async function handle(action, target) {
     tablePage = 0;
     render();
     if (page === 'works' && !worksLoaded) await loadWorks();
+    if (page === 'printing') {
+      await call('printGroups');
+      render();
+    }
     if (page === 'protocol' && (!protocolAt || state.protocol?.work_id !== state.selected?.id))
       await loadProtocol();
     if (page === 'trials' && !state.trials?.length) {
