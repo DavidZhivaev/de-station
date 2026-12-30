@@ -1,4 +1,7 @@
 const fs = require('node:fs');
+const previewPages = process.env.DE_PREVIEW_PAGES
+  ? JSON.parse(fs.readFileSync(process.env.DE_PREVIEW_PAGES, 'utf8'))
+  : [];
 const demoImage = process.env.DE_PREVIEW_SCAN
   ? 'data:image/png;base64,' + fs.readFileSync(process.env.DE_PREVIEW_SCAN).toString('base64')
   : '';
@@ -30,10 +33,12 @@ const state = {
   scan: {
     pages: Array.from({ length: 21 }, (_, i) => ({
       stem: String(i),
-      code: String(3581198541120 + i),
+      code: previewPages[i % previewPages.length]?.code || String(3581198541120 + i),
       type: 'blan1',
       demo: true,
-      demoImage,
+      demoImage: previewPages.length
+        ? 'data:image/png;base64,' + fs.readFileSync(previewPages[i % previewPages.length].image).toString('base64')
+        : demoImage,
       disputed: [4, 12].includes(i),
       fields: {
         next: [...'3581198541120'].map((digit, index) => ({
@@ -52,6 +57,7 @@ const state = {
         : {},
     })),
     disputes: 2,
+    damaged: 2,
     ready: false,
   },
   groups: ['11 А', '11 Б', '11 В', '11 Г', '11 Д', '11 Е'].map((label, i) => ({
@@ -61,6 +67,11 @@ const state = {
     people_count: [28, 27, 30, 26, 29, 25][i],
     status: 'ready',
     last_printed_at: i < 2 ? '2026-12-30T06:42:00Z' : null,
+    printed_by: i < 2 ? 'Иванова Е. А.' : 'Не печатали',
+    registration: [28, 27, 30, 26, 29, 25][i],
+    extra: 10,
+    materials: [28, 27, 30, 26, 29, 25][i] + 2,
+    total: [28, 27, 30, 26, 29, 25][i] * 2 + 12,
   })),
   history: [
     'Печать завершена',

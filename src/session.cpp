@@ -124,7 +124,7 @@ static bool session_ready(const Json& manifest, const Json& state) {
     const auto& protocol = manifest.at("protocol");
     bool ready = linked.at("ready").get<bool>() || (linked.at("chains").empty() && linked.at("problems").empty() && protocol.value("complete",false));
     ready = ready && manifest.at("problems").empty();
-    for (const auto& record : manifest.at("pages")) if (record.contains("problem")) ready = false;
+    for (const auto& record : manifest.at("pages")) if (record.contains("problem") && !record.contains("superseded_by")) ready = false;
     bool needs_protocol = linked.at("chains").empty();
     const auto codes = state.value("sheet_codes",Json::object());
     const auto sheets = state.value("sheets",Json::object());
@@ -177,6 +177,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     if (capture) manifest["acquisition_sha256"] = file_digest(acquisition);
     register_session(output);
     size_t index = 0;
+    const auto resolutions = std::filesystem::exists(acquisition) ? read_json(acquisition).value("resolutions",Json::object()) : Json::object();
     std::mutex results_mutex;
     std::map<size_t,Json> records;
     TaskPool decoders(limits.page_workers,limits.queue_limit);
@@ -202,14 +203,15 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                 const size_t ordinal = ++index;
                 const auto stem = digest(std::filesystem::absolute(file).string() + "\n" + source_hash + "\n" + std::to_string(frame));
                 const auto checkpoint = output / "pages" / (stem + ".json");
-                if (source.total() > 25000000) throw std::runtime_error("Размер превышает 25 Мп; нужны бланки 300 DPI");
+                if (source.total() > 50000000) throw std::runtime_error("Размер превышает 50 Мп; нужны бланки 300 или 600 DPI");
                 cv::Mat image = source.clone();
                 decoders.submit([&,image,file,frame,stem,ordinal,source_hash,checkpoint](size_t) {
                     const auto started = std::chrono::steady_clock::now();
                     Json record{{"source",std::filesystem::absolute(file).string()},{"source_sha256",source_hash},
                                 {"frame",frame},{"stem",stem},{"pipeline",fingerprint},{"identity",Identity().json()},{"fields",Json::object()}};
+                    record["capture_dpi"] = resolutions.value(file.filename().string(),300);
                     try {
-                        if (image.total() > 25000000) throw std::runtime_error("Скан превышает ограничение размера");
+                        if (image.total() > 50000000) throw std::runtime_error("Скан превышает ограничение размера");
                         const auto original = std::filesystem::absolute(output / "original" / (stem + ".png"));
                         save_image(original,image);
                         record["original"] = original.string(); record["original_sha256"] = file_digest(original);
@@ -233,6 +235,12 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                                 save_image(canonical,aligned.image);
                                 record["image"] = canonical.string(); record["image_sha256"] = file_digest(canonical);
                                 record["geometric_type"] = aligned.layout;
+                                if (identity.valid() && image.total() > static_cast<size_t>(geometry.size().area()) * 2) {
+                                    cv::Mat reduced;
+                                    cv::resize(image,reduced,{},0.5,0.5,cv::INTER_AREA);
+                                    save_image(original,reduced);
+                                    record["original_sha256"] = file_digest(original);
+                                }
                             }
                         }
                     } catch (const std::exception& error) { record["problem"] = error.what(); }
@@ -248,7 +256,10 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     decoders.finish();
     for (auto& [ordinal,record] : records) {
-        if (record.value("not_form",false)) continue;
+        if (record.value("not_form",false)) {
+            manifest["unrecognized_pages"] = manifest.value("unrecognized_pages",0) + 1;
+            continue;
+        }
         apply_overrides(record,output,data,true);
         if (!record.value("blank",false) && record.contains("identity")) {
             auto identity = Page::from_json(record).identity;
@@ -333,6 +344,22 @@ Json process_session(const Path& input, const Path& output, const Path& data,
         });
     }
     readers.finish();
+    std::map<std::string,std::string> rescanned;
+    std::set<std::string> duplicate_rescans;
+    for (const auto& record : manifest["pages"]) {
+        const auto id = Page::from_json(record).identity;
+        if (record.value("capture_dpi",300) != 600 || record.contains("problem") || !id.valid() || id.source != "qr" || id.barcodes.size() != 1 || id.barcodes[0] != id.code) continue;
+        const auto key = id.work+":"+id.code+":"+id.type;
+        if (rescanned.contains(key)) duplicate_rescans.insert(key);
+        rescanned[key] = record.at("stem");
+    }
+    for (auto& record : manifest["pages"]) {
+        record.erase("superseded_by");
+        const auto id = Page::from_json(record).identity;
+        const auto key = id.work+":"+id.code+":"+id.type;
+        if (record.value("capture_dpi",300) == 300 && id.valid() && rescanned.contains(key) && !duplicate_rescans.contains(key))
+            record["superseded_by"] = rescanned.at(key);
+    }
     for (auto& record : manifest["pages"]) {
         const auto source = record.value("image",record.value("original",""));
         if (!source.empty() && (record.at("identity").value("type","") != "" || record.value("alignment",Json::object()).value("matched",0) >= 3)) {
@@ -353,7 +380,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     std::vector<Page> pages;
     for (const auto& record : manifest["pages"])
-        if (!record.contains("problem") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
+        if (!record.contains("problem") && !record.contains("superseded_by") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
     const auto book = read_json(data / "ids.json");
     const auto linked = link_pages(pages, geometry, book, read_json(data / "reserve.json"), state);
     manifest["linking"] = linked;
@@ -394,7 +421,7 @@ Json correct_symbol(const Path& directory, const Path& data, const std::string& 
     if (!found) throw std::runtime_error("Страница не найдена");
     std::vector<Page> pages;
     for (const auto& record : manifest.at("pages"))
-        if (!record.contains("problem") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
+        if (!record.contains("problem") && !record.contains("superseded_by") && !record.value("blank",false)) pages.push_back(Page::from_json(record));
     Geometry geometry(data / "geometry.json");
     const auto state = read_json(directory/"state.json");
     const auto book = read_json(data/"ids.json");
@@ -460,7 +487,7 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
     std::vector<Page> pages;
     Json problems = session.at("problems");
     for (const auto& value : session.at("pages")) {
-        if (value.value("blank",false)) continue;
+        if (value.value("blank",false) || value.contains("superseded_by")) continue;
         if (value.contains("problem")) problems.push_back({{"reason",value.at("problem")},{"code",value.at("identity").value("code","")},{"stem",value.at("stem")}});
         else {
             auto page = Page::from_json(value);
@@ -658,7 +685,7 @@ static Json build_outbox(const Path& directory, const Geometry& geometry, const 
     Json sent = Json::array(), remaining = Json::array();
     for (const auto& record : session.at("pages")) {
         const auto code = record.at("identity").value("code","");
-        if (problems.empty() || record.value("blank",false) || (!record.contains("problem") && used.contains(code))) sent.push_back(record.at("stem"));
+        if (problems.empty() || record.value("blank",false) || ((!record.contains("problem") || record.contains("superseded_by")) && used.contains(code))) sent.push_back(record.at("stem"));
         else remaining.push_back(record.at("stem"));
     }
     const bool ready = !sent.empty() && (!first.empty() || !second.empty() || !annotations.empty());

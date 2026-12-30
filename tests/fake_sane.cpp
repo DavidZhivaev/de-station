@@ -65,7 +65,7 @@ const SANE_Option_Descriptor* sane_get_option_descriptor(SANE_Handle,int index) 
     descriptors[2].constraint.string_list = modes;
     descriptor(descriptors[3],"resolution",SANE_TYPE_INT,sizeof(SANE_Word));
     descriptors[3].unit = SANE_UNIT_DPI;
-    dpi = {number("DE_TEST_DPI",300),number("DE_TEST_DPI",300),0};
+    dpi = {number("DE_TEST_DPI",300),flag("DE_TEST_600") ? 600 : number("DE_TEST_DPI",300),300};
     descriptors[3].constraint_type = SANE_CONSTRAINT_RANGE;
     descriptors[3].constraint.range = &dpi;
     descriptor(descriptors[4],"double-feed-detection",SANE_TYPE_BOOL,sizeof(SANE_Word));
@@ -97,7 +97,7 @@ SANE_Status sane_control_option(SANE_Handle opaque,int index,SANE_Action action,
     }
     if (index == 3) {
         const auto requested = *static_cast<SANE_Word*>(output);
-        if (requested != number("DE_TEST_DPI",300)) return SANE_STATUS_INVAL;
+        if (requested != number("DE_TEST_DPI",300) && !(flag("DE_TEST_600") && requested == 600)) return SANE_STATUS_INVAL;
         handle.resolution = flag("DE_TEST_INEXACT") ? 299 : requested;
         if (info && flag("DE_TEST_INEXACT")) *info |= SANE_INFO_INEXACT;
     }
@@ -106,7 +106,7 @@ SANE_Status sane_control_option(SANE_Handle opaque,int index,SANE_Action action,
 }
 SANE_Status sane_start(SANE_Handle opaque) {
     auto& handle = *static_cast<Handle*>(opaque);
-    if (handle.source != "ADF Duplex" || handle.resolution != 300) return SANE_STATUS_INVAL;
+    if (handle.source != "ADF Duplex" || (handle.resolution != 300 && !(flag("DE_TEST_600") && handle.resolution == 600))) return SANE_STATUS_INVAL;
     if (number("DE_TEST_JAM_AFTER",-1) == static_cast<int>(handle.cursor)) return SANE_STATUS_JAMMED;
     const size_t count = handle.files.empty() ? 4 : handle.files.size();
     if (handle.cursor >= count) return SANE_STATUS_NO_DOCS;

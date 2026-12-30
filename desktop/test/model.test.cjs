@@ -40,6 +40,52 @@ test('проблемы связывания подсвечивают соотв�
 });
 test('пустая очередь не готова к отправке', () =>
   assert.equal(scanView({ ready: true }).ready, false));
+test('600 dpi предлагается при повреждении кодов и нецентрованных листах', () => {
+  const page = { stem: 'good', image: '/scan.png', identity: { type: 'blan1', code: '1234567890128', work: 'work', source: 'qr', barcodes: ['1234567890128'] } };
+  assert.equal(scanView({ ready: true, pages: [page] }).retry600, false);
+  assert.equal(scanView({ ready: true, pages: [{ ...page, identity: { ...page.identity, source: 'barcode+backend' } }] }).damaged, 1);
+  assert.equal(scanView({ unrecognized_pages: 2 }).retry600, true);
+  assert.equal(scanView({ pages: [{ ...page, superseded_by: 'new' }, { ...page, stem: 'new' }] }).pages.length, 1);
+});
+
+test('частичная отправка учитывает только подтверждённые страницы и выключает 600 dpi', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { Controller } = require('../controller.cjs');
+  const { atomicJson } = require('../model.cjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'de-partial-'));
+  const controller = new Controller(root, root, () => {});
+  const id = '12345678-1234-4234-8234-123456789abc';
+  controller.state.selected = { id, title: 'Проверка' };
+  controller.session = root;
+  controller.settings.retry600Used = { [id]: true };
+  const sent = { stem: 'sent', identity: { type: 'blan1', code: '123' } };
+  const kept = { stem: 'kept', identity: { type: 'blan1', code: '456' }, problem: 'unreadable_identity' };
+  const manifest = { pages: [sent, kept], linking: { chains: [{ title: '123' }, { title: '456' }] } };
+  await atomicJson(path.join(root, 'output/session.json'), manifest);
+  controller.state.scan = { pages: [sent, kept], ready: false, disputes: 1, retry600: true };
+  let recorded;
+  controller.rememberSubmission = async (value) => { recorded = value; };
+  controller.run = async () => {
+    await atomicJson(path.join(root, 'output/session.json'), { pages: [kept] });
+    return { status: 'partial' };
+  };
+  try {
+    await controller.submit();
+    assert.deepEqual(recorded.pages.map((page) => page.stem), ['sent']);
+    assert.deepEqual(recorded.linking.chains, [{ title: '123' }]);
+    assert.equal(controller.state.scan.pages[0].stem, 'kept');
+    assert.equal(controller.state.scan.retry600, false);
+    assert.equal(controller.state.processing, false);
+    controller.state.authenticated = true;
+    controller.state.equipment.scanner = { selected: 'test', supports600: false };
+    await assert.rejects(controller.scan({ dpi: 600 }), /недоступно/);
+  } finally {
+    await controller.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
 test('ФИО и идентификатор работы', () => {
   assert.equal(
     shortName({ last_name: 'Иванов', first_name: 'Иван', middle_name: 'Иванович' }),

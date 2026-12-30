@@ -16,8 +16,12 @@ function shortName(user = {}) {
 function scanView(manifest = {}) {
   const issues = [...(manifest.linking?.problems || []), ...(manifest.protocol?.problems || [])];
   const pages = (manifest.pages || []).filter(
-    (p) => !p.blank && (p.identity?.type || p.alignment?.matched >= 3),
+    (p) => !p.blank && !p.superseded_by && !p.not_form && (p.problem || p.identity?.type || p.alignment?.matched >= 3),
   );
+  const damaged = pages.filter((p) =>
+    p.problem || !p.image || !p.identity?.code || !p.identity?.work ||
+    p.identity?.source !== 'qr' || !p.identity?.barcodes?.length || p.identity?.conflict,
+  ).length + (manifest.unrecognized_pages || 0);
   const disputed = new Set();
   for (const p of pages) {
     if (p.problem || p.identity?.conflict) disputed.add(p.stem);
@@ -42,6 +46,8 @@ function scanView(manifest = {}) {
       original: `station://original/${p.stem}`,
     })),
     disputes: disputed.size,
+    damaged,
+    retry600: damaged > 0,
     ready: Boolean(manifest.ready) && pages.length > 0,
     problems: manifest.problems || [],
   };

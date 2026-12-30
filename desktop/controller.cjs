@@ -214,10 +214,11 @@ class Controller {
   }
 
   async pollEquipment() {
-    if (this.polling || this.closed) return;
+    if (this.polling || this.closed || this.state.scanning || this.state.trialScanning) return;
     this.polling = true;
     try {
-      const equipment = await this.run(['equipment']);
+      this.equipmentTask = this.run(['equipment']);
+      const equipment = await this.equipmentTask;
       this.state.devices = Object.entries(equipment).flatMap(([kind, report]) =>
         (
           report.available ||
@@ -646,6 +647,7 @@ class Controller {
     const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
     this.images = new Map((manifest.pages || []).map((p) => [p.stem, p]));
     this.state.scan = scanView(manifest);
+    if (this.settings.retry600Disabled?.[this.state.selected?.id]) this.state.scan.retry600 = false;
     const geometry = await readJson(
       path.join(
         process.env.DE_DATA ||
@@ -688,8 +690,11 @@ class Controller {
     return device.selected;
   }
 
-  async scan() {
+  async scan({ dpi = 300 } = {}) {
     this.requireWork('scanner');
+    if (![300, 600].includes(dpi)) throw new Error('Допустимо 300 или 600 dpi');
+    if (dpi === 600 && (!this.state.scan.retry600 || !this.state.equipment.scanner?.supports600))
+      throw new Error('Повторное сканирование 600 dpi недоступно');
     if (this.state.scanning || this.state.processing) throw new Error('Обработка уже выполняется');
     if ((this.state.memoryAvailable ?? os.freemem()) < 384 * 1024 * 1024)
       throw new Error('Недостаточно свободной памяти');
@@ -698,6 +703,7 @@ class Controller {
     this.state.scanning = true;
     this.emit();
     try {
+      await this.equipmentTask?.catch(() => {});
       await this.refresh();
       if (!this.session) {
         this.session = path.join(this.root, 'sessions', randomUUID());
@@ -718,7 +724,12 @@ class Controller {
       this.state.scanning = true;
       this.emit();
       await this.log('Начато сканирование', this.state.selected.title);
-      this.scanningTask = this.acquire();
+      if (dpi === 300 && this.settings.retry600Used) {
+        delete this.settings.retry600Used[this.state.selected.id];
+        if (this.settings.retry600Disabled) delete this.settings.retry600Disabled[this.state.selected.id];
+        await atomicJson(this.settingsPath, this.settings);
+      }
+      this.scanningTask = this.acquire(dpi);
       return this.state;
     } catch (error) {
       this.state.scanning = false;
@@ -727,7 +738,7 @@ class Controller {
     }
   }
 
-  async acquire() {
+  async acquire(dpi = 300) {
     const session = this.session;
     const output = path.join(session, 'output');
     let processing = false;
@@ -771,7 +782,7 @@ class Controller {
       }
     }, 1500);
     try {
-      await this.run(['scan', path.join(session, 'input'), '10000']);
+      await this.run(['scan', path.join(session, 'input'), '10000', dpi]);
     } catch (error) {
       await this.log('Сканирование остановлено', error.message);
     } finally {
@@ -783,6 +794,11 @@ class Controller {
       this.emit();
       while (processing) await new Promise((resolve) => setTimeout(resolve, 100));
       await update(true);
+      if (dpi === 600) {
+        this.settings.retry600Used ||= {};
+        this.settings.retry600Used[this.state.selected.id] = true;
+        await atomicJson(this.settingsPath, this.settings);
+      }
       this.state.processing = false;
       await this.log(
         'Сканирование завершено',
@@ -885,20 +901,36 @@ class Controller {
     if (
       this.state.scanning ||
       this.state.processing ||
-      !this.state.scan.ready ||
-      this.state.scan.disputes
+      !this.state.scan.pages.length
     )
-      throw new Error('Сначала обработайте спорные бланки');
+      throw new Error('Дождитесь окончания обработки сканирования');
     this.state.processing = true;
     this.emit();
     try {
       const receiptId = this.session;
+      if (this.settings.retry600Used?.[this.state.selected.id]) {
+        this.settings.retry600Disabled ||= {};
+        this.settings.retry600Disabled[this.state.selected.id] = true;
+        this.state.scan.retry600 = false;
+        await atomicJson(this.settingsPath, this.settings);
+      }
       const submittedManifest = await readJson(path.join(this.session, 'output/session.json'), {});
       const result = await this.run(['submit', path.join(this.session, 'output')]);
-      if (result.status === 'delivered')
-        await this.rememberSubmission(submittedManifest, receiptId);
+      if (result.status === 'delivered' || result.status === 'partial') {
+        if (result.status === 'partial') {
+          const remaining = await readJson(path.join(this.session, 'output/session.json'), {});
+          const stems = new Set((remaining.pages || []).map((page) => page.stem));
+          submittedManifest.pages = submittedManifest.pages.filter((page) => !stems.has(page.stem));
+          const codes = new Set(submittedManifest.pages.map((page) => page.identity?.code));
+          if (submittedManifest.linking?.chains)
+            submittedManifest.linking.chains = submittedManifest.linking.chains.filter((chain) => codes.has(chain.title));
+        }
+        const digest = createHash('sha256').update(JSON.stringify(submittedManifest.pages.map((page) => page.stem).sort())).digest('hex');
+        await this.rememberSubmission(submittedManifest, receiptId + ':' + digest);
+      }
       await this.log('Отправка материалов', JSON.stringify(result));
       await this.loadScan();
+      if (this.settings.retry600Used?.[this.state.selected.id]) this.state.scan.retry600 = false;
       if (result.status === 'delivered') {
         delete this.settings.sessions[this.state.selected.id];
         await atomicJson(this.settingsPath, this.settings);
@@ -908,6 +940,10 @@ class Controller {
         await this.protocol().catch((error) =>
           this.log('Ошибка обновления протокола', error.message),
         );
+      } else if (result.status === 'partial') {
+        this.state.scan.notice = 'Связанные цепочки отправлены. Остальные бланки сохранены в очереди';
+      } else if (result.ready === false && !result.status) {
+        this.state.scan.notice = 'Нет успешно связанных цепочек для отправки. Бланки сохранены';
       } else {
         const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
         if (
@@ -1053,7 +1089,10 @@ class Controller {
         }
         await this.flushPrintEvents();
         const row = this.state.groups.find((row) => row.id === group);
-        if (row) row.last_printed_at = updated_at;
+        if (row && !download) {
+          row.last_printed_at = updated_at;
+          row.printed_by = this.state.user;
+        }
         await this.protocol().catch((error) =>
           this.log('Ошибка обновления протокола', error.message),
         );

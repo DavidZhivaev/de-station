@@ -244,7 +244,7 @@ Json equipment(const std::string& kind) {
                     }
                 }
             }
-            available.push_back({{"name",name},{"model",model},{"id",digest(key)}});
+            available.push_back({{"name",name},{"model",model},{"id",digest(key)},{"supports600",item.at("capability").value("supports600",false)}});
         }
     } else {
         std::set<std::string> seen;
@@ -271,6 +271,11 @@ Json equipment(const std::string& kind) {
         if (!present && id == old.value("id","") && (preferred.empty() || preferred == id)) preferred = id;
     }
     auto report = device_selection(available,preferred);
+    if (kind == "scanner") {
+        report["supports600"] = false;
+        for (const auto& item : available) if (item.at("name") == report.value("selected",""))
+            report["supports600"] = item.value("supports600",false);
+    }
     if (preferred.empty()) preferred = report.value("id","");
     report["preferred"] = preferred;
     while (events.size() > 32) events.erase(events.begin());
@@ -345,10 +350,12 @@ int main(int argc, char** argv) {
         else if (command == "cancel-print" && argc == 4) { cancel_print(argv[2],std::stoi(argv[3])); result = {{"cancelled",true}}; }
         else if (command == "devices" && argc == 2) result = Scanner().devices();
         else if (command == "options" && argc == 3) result = Scanner().options(argv[2]);
-        else if (command == "scan" && argc == 4) {
+        else if (command == "scan" && (argc == 4 || (argc == 5 && (std::string(argv[4]) == "300" || std::string(argv[4]) == "600")))) {
             const auto name = selected_device("scanner");
             Scanner scanner;
-            result = scanner.scan(name,automatic_scanner_options(scanner,name,data),argv[2],std::stoi(argv[3]));
+            auto options = automatic_scanner_options(scanner,name,data);
+            options["resolution"] = argc == 5 ? std::stoi(argv[4]) : 300;
+            result = scanner.scan(name,options,argv[2],std::stoi(argv[3]));
         }
         else if (command == "scan" && argc >= 5 && argc <= 6) {
             Scanner scanner;

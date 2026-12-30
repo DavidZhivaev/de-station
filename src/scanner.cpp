@@ -210,7 +210,7 @@ static bool duplex_source(const std::string& value) {
     return text.find("duplex") != std::string::npos || text.find("both") != std::string::npos || text.find("twosided") != std::string::npos;
 }
 
-static Json strict_configuration(SANE_Handle handle) {
+static Json strict_configuration(SANE_Handle handle, int dpi = 300) {
     Json selected = Json::object();
     std::string source_name;
     for (const auto* name : {"source","scan-source","doc-source"}) if (find_option(handle,name) >= 0) { source_name = name; break; }
@@ -271,9 +271,9 @@ static Json strict_configuration(SANE_Handle handle) {
     for (const auto* name : {"x-resolution","y-resolution"}) if (find_option(handle,name) >= 0) resolution.emplace_back(name);
     if (resolution.empty()) throw std::runtime_error("Драйвер не позволяет проверить 300 DPI");
     for (const auto& name : resolution) {
-        configure_value(handle,name,300);
+        configure_value(handle,name,dpi);
         const double actual = numeric_option(handle,name);
-        if (!std::isfinite(actual) || std::abs(actual - 300) > 1e-6) throw std::runtime_error("Драйвер не установил ровно 300 DPI");
+        if (!std::isfinite(actual) || std::abs(actual - dpi) > 1e-6) throw std::runtime_error("Драйвер не установил ровно " + std::to_string(dpi) + " DPI");
         selected[name] = actual;
     }
     for (const auto* name : {"tl-x","tl-y","br-x","br-y"}) {
@@ -309,7 +309,7 @@ static Json strict_configuration(SANE_Handle handle) {
         selected[duplex_name] = value;
     }
     if (!duplex) throw std::runtime_error("Duplex сброшен драйвером после настройки");
-    for (const auto& name : resolution) if (std::abs(numeric_option(handle,name) - 300) > 1e-6)
+    for (const auto& name : resolution) if (std::abs(numeric_option(handle,name) - dpi) > 1e-6)
         throw std::runtime_error("Разрешение изменилось после настройки сканера");
     if (!mode.is_null() && mode.value("active",false)) {
         const auto actual_mode = normalize(current_option(handle,"mode").get<std::string>());
@@ -328,7 +328,12 @@ static Json strict_configuration(SANE_Handle handle) {
 Json Scanner::probe(const std::string& name) const {
     try {
         Device device(name);
-        return {{"compatible",true},{"duplex",true},{"dpi",300},{"settings",strict_configuration(device.handle)}};
+        const auto settings = strict_configuration(device.handle);
+        bool supports600 = false;
+        try { strict_configuration(device.handle,600); supports600 = true; }
+        catch (const std::exception&) {}
+        strict_configuration(device.handle);
+        return {{"compatible",true},{"duplex",true},{"dpi",300},{"supports600",supports600},{"settings",settings}};
     } catch (const std::exception& error) { return {{"compatible",false},{"reason",error.what()}}; }
 }
 
@@ -371,10 +376,14 @@ static cv::Mat read_frame(SANE_Handle handle, const SANE_Parameters& parameters,
 
 Json Scanner::scan(const std::string& name, const Json& requested, const Path& folder, int count) {
     if (count < 2 || count > 10000 || count % 2) throw std::runtime_error("Число сторон должно быть чётным, от 2 до 10000");
+    int dpi = 0;
     for (auto it = requested.begin(); it != requested.end(); ++it) if (normalize(it.key()).find("resolution") != std::string::npos) {
         const double value = it.value().is_number() ? it.value().get<double>() : std::stod(it.value().get<std::string>());
-        if (std::abs(value - 300) > 1e-6) throw std::runtime_error("Разрешено только ровно 300 DPI");
+        if (value != 300 && value != 600) throw std::runtime_error("Разрешено только ровно 300 или 600 DPI");
+        if (dpi && dpi != value) throw std::runtime_error("Разрешение по осям должно совпадать");
+        dpi = static_cast<int>(value);
     }
+    if (!dpi) dpi = 300;
     if (requested.contains("mode")) {
         const auto mode = normalize(requested.at("mode").get<std::string>());
         if (mode.find("gray") == std::string::npos && mode.find("grey") == std::string::npos &&
@@ -394,11 +403,12 @@ Json Scanner::scan(const std::string& name, const Json& requested, const Path& f
     Json applied = Json::array(), paths = Json::array();
     std::set<std::string> done;
     for (const auto& key : {"source", "mode", "resolution"}) if (requested.contains(key)) {
-        applied.push_back(set_option(device.handle, key, requested.at(key))); done.insert(key);
+        if (find_option(device.handle,key) >= 0) applied.push_back(set_option(device.handle, key, requested.at(key)));
+        done.insert(key);
     }
     for (auto it = requested.begin(); it != requested.end(); ++it)
         if (!done.contains(it.key())) applied.push_back(set_option(device.handle, it.key(), it.value()));
-    const auto verified = strict_configuration(device.handle);
+    const auto verified = strict_configuration(device.handle,dpi);
     ensure_directory(folder);
     std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
     for (const auto& entry : std::filesystem::directory_iterator(folder)) {
@@ -464,6 +474,7 @@ Json Scanner::scan(const std::string& name, const Json& requested, const Path& f
         paths.push_back(path.string());
         previous.push_back(std::filesystem::canonical(path).string());
         journal["last_index"] = page + offset;
+        journal["resolutions"][filename.str()] = dpi;
         journal["files"] = previous;
         journal["sides_in_attempt"] = paths.size();
         write_json(folder / "acquisition.json",journal);

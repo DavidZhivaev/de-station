@@ -97,6 +97,7 @@ let lastRenderKey = '';
 let layoutObserver;
 let layoutFrame;
 const tableStates = new WeakMap();
+const refreshing = new Set();
 function render() {
   if (!state.initialized) return;
   let data;
@@ -130,6 +131,8 @@ function render() {
     state.selected?.id,
     state.scanning,
     state.processing,
+    state.equipment.scanner,
+    [...refreshing],
     Boolean(state.printing),
     state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024,
     data,
@@ -204,6 +207,34 @@ function render() {
           else if (next) body.querySelector('.surface')?.append(next);
         }
       }
+    } else if (page === 'scanning' && body.querySelector('.scan-grid') && nextBody.querySelector('.scan-grid')) {
+      const grid = body.querySelector('.scan-grid');
+      const cards = new Map([...grid.children].map((card) => [card.dataset.stem, card]));
+      const keep = new Set();
+      for (const next of nextBody.querySelector('.scan-grid').children) {
+        const stem = next.dataset.stem;
+        keep.add(stem);
+        const current = cards.get(stem);
+        if (!current) grid.append(next.cloneNode(true));
+        else {
+          current.className = next.className;
+          const label = current.querySelector('.scan-code');
+          if (label.textContent !== next.querySelector('.scan-code').textContent)
+            label.textContent = next.querySelector('.scan-code').textContent;
+          const image = current.querySelector('img'), nextImage = next.querySelector('img');
+          if (image && nextImage && image.getAttribute('src') !== nextImage.getAttribute('src'))
+            image.src = nextImage.getAttribute('src');
+        }
+      }
+      for (const [stem, card] of cards) if (!keep.has(stem)) card.remove();
+      for (const selector of ['.notice', '.scan-footer']) {
+        const current = body.querySelector(selector), next = nextBody.querySelector(selector);
+        if (current?.outerHTML !== next?.outerHTML) {
+          if (current && next) current.replaceWith(next);
+          else if (current) current.remove();
+          else if (next) body.querySelector('.scan-surface').prepend(next);
+        }
+      }
     } else if (body.innerHTML !== nextBody.innerHTML) {
       const top = body.querySelector('.scan-grid')?.scrollTop || 0;
       body.innerHTML = nextBody.innerHTML;
@@ -224,12 +255,13 @@ function fitTables() {
     const table = container.querySelector('table'),
       rows = [...table.tBodies[0].rows];
     if (!tableStates.has(container)) {
-      const data = { timer: null, lastScroll: 0 };
+      const data = { timer: null, lastScroll: 0, animation: null };
       tableStates.set(container, data);
       container.addEventListener(
         'scroll',
         () => {
           data.lastScroll = performance.now();
+          if (data.animation) return;
           clearTimeout(data.timer);
           data.timer = setTimeout(() => {
             if (!container.isConnected) return;
@@ -240,12 +272,25 @@ function fitTables() {
               container.scrollHeight - container.clientHeight,
               Math.max(0, Math.round(container.scrollTop / height) * height),
             );
-            if (Math.abs(target - container.scrollTop) > 1)
-              container.scrollTo({ top: target, behavior: 'smooth' });
+            if (Math.abs(target - container.scrollTop) > 1) {
+              const start = container.scrollTop, at = performance.now();
+              const animate = (now) => {
+                const progress = Math.min(1, (now - at) / 280);
+                container.scrollTop = start + (target - start) * (1 - (1 - progress) ** 3);
+                data.animation = progress < 1 ? requestAnimationFrame(animate) : null;
+              };
+              data.animation = requestAnimationFrame(animate);
+            }
           }, 220);
         },
         { passive: true },
       );
+      for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown'])
+        container.addEventListener(event, () => {
+          cancelAnimationFrame(data.animation);
+          data.animation = null;
+          clearTimeout(data.timer);
+        }, { passive: true });
     }
     if (performance.now() - tableStates.get(container).lastScroll < 250) continue;
     const base = table.classList.contains('devices-table')
@@ -291,16 +336,17 @@ function pageHeader() {
   const locked = state.scanning || state.processing;
   if (page === 'scanning') {
     title = 'Сканирование материалов';
-    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', 'white', locked || !state.scan.pages.length)}${button(`Спорные (${state.scan.disputes})`, 'disputes', '', locked || !state.scan.disputes)}${button('Сканировать', 'scan', '', state.scanning || state.processing || (state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024))}${button('Отправить', 'submit', 'green', locked || !state.scan.ready || state.scan.disputes > 0)}</div>`;
+    const lowMemory = state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024;
+    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', '', locked || !state.scan.pages.length)}${button('Спорные', 'disputes', '', locked || !state.scan.disputes)}${button('Сканировать 300 dpi', 'scan', '', locked || lowMemory)}${button('Сканировать 600 dpi', 'scan600', '', locked || lowMemory || !state.scan.retry600 || !state.equipment.scanner?.supports600)}${button('Отправить', 'submit', '', locked || !state.scan.pages.length)}</div>`;
   }
   if (page === 'printing') {
     title = 'Печать бланков';
     actions = button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
   }
-  if (page === 'works') actions = button('Обновить', 'refresh-works');
+  if (page === 'works') actions = button('Обновить', 'refresh-works', '', refreshing.has('refresh-works'));
   if (page === 'protocol') {
     title = 'Протокол проведения работы';
-    actions = button('Обновить', 'refresh-protocol');
+    actions = button('Обновить', 'refresh-protocol', '', refreshing.has('refresh-protocol'));
   }
   if (page === 'trials') title = 'Апробация оборудования';
   if (state.printing && ['printing', 'trials'].includes(page))
@@ -379,7 +425,7 @@ function protocolContent() {
             '<img src="assets/trash.svg" alt="">',
             'clear-group',
             'trash-button',
-            !row.blanks || state.scanning || state.processing,
+            !(row.has_uploads ?? (row.received > 0 || row.blanks > 0 || row.has_protocol)) || state.scanning || state.processing,
             'aria-label="Удалить бланки группы ' + esc(row.label) + '" data-id="' + row.id + '"',
           ) +
           '</div></td></tr>',
@@ -461,23 +507,27 @@ function trialsContent() {
   );
 }
 
+function scannerName() {
+  const scanner = state.equipment.scanner;
+  return scanner?.available?.find((device) => device.name === scanner.selected)?.model || scanner?.selected || 'не подключён';
+}
 function content() {
   if (page === 'protocol') return protocolContent();
   if (page === 'trials') return trialsContent();
   if (page === 'works')
     return `<section class="surface"><div class="table-scroll"><table class="table works-table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name" title="${esc(work.title)}">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
-    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span>${state.scanning ? button('Остановить сканирование', 'stopScan', 'red') : ''}<span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : 'Duplex, 300 DPI'}</span></footer></section>`;
+    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article data-stem="${esc(p.stem)}" class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span>Испорченных: ${state.scan.damaged || 0}</span>${state.scanning ? button('Остановить сканирование', 'stopScan', 'red') : ''}<span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : ''}</span><span class="scanner-name" title="${esc(scannerName())}">Сканер: ${esc(scannerName())}</span></footer></section>`;
   if (page === 'printing')
-    return `<section class="surface"><div class="table-scroll"><table class="table print-table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th></th></tr></thead><tbody>${
+    return `<section class="surface"><div class="table-scroll"><table class="table print-table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th>Напечатал</th><th>Рег</th><th>Доп</th><th>Мат</th><th>Всего</th><th></th></tr></thead><tbody>${
       state.groups.length
         ? state.groups
 
             .map((group) => {
-              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
+              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td title="${esc(group.printed_by || 'Не печатали')}">${esc(group.printed_by || 'Не печатали')}</td><td>${group.registration ?? 0}</td><td>${group.extra ?? 0}</td><td>${group.materials ?? 0}</td><td>${group.total ?? 0}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
             })
             .join('')
-        : '<tr><td colspan="4" class="loading-row">В этой работе нет комплектов</td></tr>'
+        : '<tr><td colspan="9" class="loading-row">В этой работе нет комплектов</td></tr>'
     }</tbody></table></div>${pagination(state.groups.length)}</section>`;
   if (page === 'history')
     return `<section class="surface"><div class="table-scroll"><table class="table history-table"><thead class="bg-table-head"><tr><th>Событие</th><th>Дата-время</th></tr></thead><tbody>${
@@ -514,17 +564,13 @@ function showExtra() {
         )
         .join('') +
       '</div><input class="form-control" id="extra-count" type="number" min="1" max="200" placeholder="Своё количество" autocomplete="off"></div>',
-    button('Отмена', 'dismiss', 'white') +
+    button('Отменить', 'dismiss') +
       button('Печать', 'extra-print') +
       button('Скачать', 'extra-download'),
   );
   const dialog = modalRoot.querySelector('.station-dialog');
   dialog.classList.add('extra-dialog');
   dialog.dataset.count = '25';
-  const row = dialog.querySelector('.extra-presets');
-  const buttons = [...row.children];
-  const count = Math.max(1, Math.min(buttons.length, Math.floor((row.clientWidth + 8) / 56)));
-  buttons.slice(count).forEach((button) => button.remove());
 }
 
 let verifyPage;
@@ -667,8 +713,20 @@ async function handle(action, target) {
 
     return;
   }
-  if (action === 'refresh-works') return loadWorks();
-  if (action === 'refresh-protocol') return loadProtocol();
+  if (action === 'refresh-works' || action === 'refresh-protocol') {
+    if (refreshing.has(action)) return;
+    refreshing.add(action);
+    render();
+    const cooldown = new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      await (action === 'refresh-works' ? loadWorks() : loadProtocol());
+    } finally {
+      await cooldown;
+      refreshing.delete(action);
+      render();
+    }
+    return;
+  }
   if (action === 'protocol-file') {
     const result = await call('protocolFile', { group: Number(target.dataset.id) });
     toast(result.message);
@@ -710,9 +768,9 @@ async function handle(action, target) {
     return;
   }
   if (
-    ['scan', 'print', 'extra-print', 'confirmed-print', 'confirmed-extra-print'].includes(action)
+    ['scan', 'scan600', 'print', 'extra-print', 'confirmed-print', 'confirmed-extra-print'].includes(action)
   ) {
-    const kind = action === 'scan' ? 'scanner' : 'printer';
+    const kind = action === 'scan' || action === 'scan600' ? 'scanner' : 'printer';
     if (!state.equipment[kind]?.selected) return toast(deviceMessage(kind), true);
   }
   if (action === 'more-works') {
@@ -824,9 +882,9 @@ async function handle(action, target) {
     }
     return;
   }
-  if (['scan', 'stopScan', 'submit', 'cancelPrint', 'exportHistory'].includes(action)) {
+  if (['scan', 'scan600', 'stopScan', 'submit', 'cancelPrint', 'exportHistory'].includes(action)) {
     target.disabled = true;
-    const result = await call(action);
+    const result = await call(action === 'scan600' ? 'scan' : action, action === 'scan600' ? { dpi: 600 } : {});
     if (result?.message) toast(result.message);
     render();
   }
@@ -835,6 +893,7 @@ document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled || target.dataset.action === 'login') return;
   handle(target.dataset.action, target).catch((error) => {
+    target.disabled = false;
     toast(error.message, true);
     render();
   });

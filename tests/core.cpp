@@ -419,6 +419,16 @@ static void scanner_cases(const Path& data) {
     require(rejected && read_json(folder / "acquisition.json").at("cancelled"),"cancel_scan_request_observed");
     require(read_json(folder / "acquisition.json").at("files").size() == 8,"cancel_keeps_completed_sides");
     std::filesystem::remove(folder / ".cancel");
+    require(!scanner.probe(device).at("supports600").get<bool>(),"unsupported_600_disabled");
+    setenv("DE_TEST_600","1",1);
+    require(scanner.probe(device).at("supports600").get<bool>(),"verified_600_enabled");
+    result = scanner.scan(device,{{"resolution",600}},folder,2);
+    require(result.at("settings").at("resolution") == 600,"retry_scans_at_600");
+    require(read_json(folder / "acquisition.json").at("resolutions").at("scan-000009.png") == 600,"retry_resolution_journaled");
+    unsetenv("DE_TEST_600");
+    rejected = false;
+    try { scanner.scan(device,{{"resolution",600}},folder,2); } catch (const std::exception&) { rejected = true; }
+    require(rejected,"unsupported_600_rejected");
     const auto catalog = read_json(data / "scanners.json");
     for (const auto& system : catalog) {
         require(system.at("options").size() == 115,"all_scanner_profiles");
