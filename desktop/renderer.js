@@ -237,7 +237,7 @@ function showVerification() {
                 '" inputmode="numeric" maxlength="' +
                 cells.length +
                 '" value="' +
-                esc(values.map((v) => v[0]).join('')) +
+                esc(values.every((v) => !v[0]) ? '' : values.map((v) => v[0] || '?').join('')) +
                 '"></label></section>'
               );
             })
