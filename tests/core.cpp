@@ -403,6 +403,8 @@ static void scanner_cases(const Path& data) {
     require(journal.at("status") == "interrupted" && journal.at("incomplete_pair").get<bool>(),"jam_journal");
     require(journal.at("files").size() == 5,"previous_scans_preserved");
     require(process_session(folder,folder/"waiting",data,Json::object(),"").at("status")=="waiting_for_scanner","no_early_missing");
+    const auto live = process_session(folder,folder/"live",data,Json::object(),"",nullptr,true);
+    require(live.contains("session") && std::filesystem::exists(folder/"live"/"session.json"),"streaming_processes_saved_sides");
     unsetenv("DE_TEST_JAM_AFTER");
     std::vector<unsigned char> recovered;
     cv::imencode(".png",image,recovered);
@@ -411,6 +413,12 @@ static void scanner_cases(const Path& data) {
     require(result.at("files")[0].get<std::string>().ends_with("scan-000007.png"),"power_failure_resumes_after_complete_partial");
     require(std::filesystem::exists(folder / "scan-000006.png") && !std::filesystem::exists(folder / "scan-000006.png.part"),"complete_partial_recovered");
     require(read_json(folder / "acquisition.json").at("files").size() == 8,"orphan_frame_reconciled");
+    write_bytes(folder / ".cancel","");
+    rejected = false;
+    try { scanner.scan(device,{{"resolution",300}},folder,2); } catch (const std::exception&) { rejected = true; }
+    require(rejected && read_json(folder / "acquisition.json").at("cancelled"),"cancel_scan_request_observed");
+    require(read_json(folder / "acquisition.json").at("files").size() == 8,"cancel_keeps_completed_sides");
+    std::filesystem::remove(folder / ".cancel");
     const auto catalog = read_json(data / "scanners.json");
     for (const auto& system : catalog) {
         require(system.at("options").size() == 115,"all_scanner_profiles");
@@ -597,6 +605,9 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     result = process_session(folder / "unreadable.pdf",folder / "manual-id",data,state,work);
     require(!result.at("ready"),"unreadable_not_guessed");
     const auto unidentified = read_json(folder / "manual-id" / "session.json").at("pages")[0].at("stem").get<std::string>();
+    bool unknown_rejected = false;
+    try { identify_page(folder / "manual-id",data,unidentified,"tit3n","9999999999999"); } catch (const std::exception&) { unknown_rejected = true; }
+    require(unknown_rejected,"manual_unknown_code_rejected");
     result = identify_page(folder / "manual-id",data,unidentified,"tit3n",code);
     require(result.at("ready"),"manual_identity_validated_and_recognized");
 }

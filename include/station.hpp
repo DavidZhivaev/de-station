@@ -189,7 +189,7 @@ public:
 };
 
 Json process_session(const Path& input, const Path& output, const Path& data,
-                     const Json& state, const std::string& work, Backend* backend = nullptr);
+                     const Json& state, const std::string& work, Backend* backend = nullptr, bool streaming = false);
 void register_session(const Path& directory);
 void recover_sessions();
 Json pending_sessions();

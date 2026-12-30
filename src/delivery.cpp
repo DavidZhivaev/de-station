@@ -169,7 +169,7 @@ Json cleanup_session(const Path& directory) {
                 std::filesystem::remove(directory / "baseline" / (code+"-"+type+".png"));
         }
         for (const auto& stem : sent) {
-            for (const auto* folder : {"original","aligned"}) std::filesystem::remove(directory/folder/(stem+".png"));
+            for (const auto* folder : {"original","aligned","preview"}) std::filesystem::remove(directory/folder/(stem+".png"));
             for (const auto* folder : {"pages","overrides"}) std::filesystem::remove(directory/folder/(stem+".json"));
         }
         manifest["pages"] = std::move(keep);

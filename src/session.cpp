@@ -143,12 +143,12 @@ static bool session_ready(const Json& manifest, const Json& state) {
 }
 
 Json process_session(const Path& input, const Path& output, const Path& data,
-                     const Json& initial_state, const std::string& work, Backend* backend) {
+                     const Json& initial_state, const std::string& work, Backend* backend, bool streaming) {
     SessionLock lock(output);
     if (std::filesystem::exists(output / "attempt.json")) throw std::runtime_error("Этот сеанс уже отправляли; создайте новый каталог");
     const auto acquisition = input/"acquisition.json";
     std::unique_ptr<SessionLock> capture;
-    if (std::filesystem::exists(acquisition)) {
+    if (!streaming && std::filesystem::exists(acquisition)) {
         const auto status = read_json(acquisition).value("status","");
         if (status != "complete") return {{"ready",false},{"status","waiting_for_scanner"},{"acquisition",status}};
         capture = std::make_unique<SessionLock>(input);
@@ -227,6 +227,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                                 (quick.valid() && identity.valid() && (quick.type != identity.type || quick.work != identity.work)))
                                 identity.conflict = true;
                             record["scanned_identity"] = record["identity"] = identity.json(); record["alignment"] = aligned.json();
+                            if (identity.type.empty() && aligned.matched < 3) record["not_form"] = true;
                             if (identity.valid() && aligned.valid() && aligned.layout == identity.type) {
                                 const auto canonical = std::filesystem::absolute(output / "aligned" / (stem + ".png"));
                                 save_image(canonical,aligned.image);
@@ -247,6 +248,7 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     decoders.finish();
     for (auto& [ordinal,record] : records) {
+        if (record.value("not_form",false)) continue;
         apply_overrides(record,output,data,true);
         if (!record.value("blank",false) && record.contains("identity")) {
             auto identity = Page::from_json(record).identity;
@@ -311,6 +313,19 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     readers.finish();
     for (auto& record : manifest["pages"]) {
+        const auto source = record.value("image",record.value("original",""));
+        if (!source.empty() && (record.at("identity").value("type","") != "" || record.value("alignment",Json::object()).value("matched",0) >= 3)) {
+            const auto preview = std::filesystem::absolute(output / "preview" / (record.at("stem").get<std::string>() + ".png"));
+            if (!std::filesystem::exists(preview)) {
+                auto image = cv::imread(source,cv::IMREAD_GRAYSCALE);
+                if (!image.empty()) {
+                    cv::Mat small;
+                    cv::resize(image,small,cv::Size(),std::min(1.0,240.0/image.cols),std::min(1.0,240.0/image.cols),cv::INTER_AREA);
+                    save_image(preview,small);
+                }
+            }
+            if (std::filesystem::exists(preview)) record["preview"] = preview.string();
+        }
         apply_overrides(record,output,data,false);
         const auto checkpoint = output / "pages" / (record.at("stem").get<std::string>() + ".json");
         if (!std::filesystem::exists(checkpoint) || read_json(checkpoint) != record) write_json(checkpoint,record);
@@ -384,6 +399,9 @@ Json identify_page(const Path& directory, const Path& data, const std::string& s
         input = manifest.at("input").get<std::string>(); work = manifest.at("work_id");
         if (work.empty()) throw std::runtime_error("Сначала укажите работу при обработке");
         state = read_json(directory / "state.json");
+        const auto issued = state.value("sheet_types",Json::object());
+        if (!issued.contains(code) || (issued.at(code).value("front","") != type && issued.at(code).value("back","") != type))
+            throw std::runtime_error("Бланк с таким номером и типом не найден в выбранной работе");
         bool found = false;
         for (const auto& record : manifest.at("pages")) if (record.at("stem") == stem) {
             const auto path = directory / "overrides" / (stem + ".json");

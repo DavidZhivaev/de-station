@@ -332,13 +332,14 @@ Json Scanner::probe(const std::string& name) const {
     } catch (const std::exception& error) { return {{"compatible",false},{"reason",error.what()}}; }
 }
 
-static cv::Mat read_frame(SANE_Handle handle, const SANE_Parameters& parameters) {
+static cv::Mat read_frame(SANE_Handle handle, const SANE_Parameters& parameters, const Path& cancel) {
     if (parameters.pixels_per_line <= 0 || parameters.pixels_per_line > 40000 || parameters.bytes_per_line <= 0 ||
         parameters.lines > 50000 || (parameters.depth != 1 && parameters.depth != 8 && parameters.depth != 16))
         throw std::runtime_error("Драйвер вернул неподдерживаемый размер кадра");
     std::vector<unsigned char> bytes;
     std::array<unsigned char, 65536> buffer{};
     while (true) {
+        if (std::filesystem::exists(cancel)) { sane_cancel(handle); throw std::runtime_error("Сканирование отменено"); }
         SANE_Int length = 0;
         const auto status = sane_read(handle, buffer.data(), static_cast<SANE_Int>(buffer.size()), &length);
         if (length < 0 || length > static_cast<int>(buffer.size())) throw std::runtime_error("Драйвер вернул неверный размер чтения");
@@ -437,6 +438,7 @@ Json Scanner::scan(const std::string& name, const Json& requested, const Path& f
     register_session(folder);
     try {
     for (int page = 1; page <= count; ++page) {
+        if (std::filesystem::exists(folder / ".cancel")) throw std::runtime_error("Сканирование отменено");
         const auto status = sane_start(device.handle);
         if (status == SANE_STATUS_NO_DOCS) {
             journal["incomplete_pair"] = previous.size() % 2 != 0;
@@ -449,7 +451,7 @@ Json Scanner::scan(const std::string& name, const Json& requested, const Path& f
         SANE_Parameters parameters{};
         sane_check(sane_get_parameters(device.handle,&parameters),"Параметры кадра");
         if (parameters.format != SANE_FRAME_GRAY || !parameters.last_frame) throw std::runtime_error("Драйвер вернул цветной кадр вместо чёрно-белого");
-        auto image = read_frame(device.handle,parameters);
+        auto image = read_frame(device.handle,parameters,folder / ".cancel");
         if (image.empty()) throw std::runtime_error("Сканер не закончил кадр");
         image = gray_image(image);
         std::ostringstream filename;
@@ -473,7 +475,8 @@ Json Scanner::scan(const std::string& name, const Json& requested, const Path& f
     write_json(folder / "acquisition.json",journal);
     return {{"files", paths}, {"settings",verified}, {"exhausted", false},{"status",journal.at("status")}};
     } catch (const std::exception& error) {
-        journal["status"] = "interrupted";
+        journal["status"] = std::filesystem::exists(folder / ".cancel") && previous.size() % 2 == 0 ? "complete" : "interrupted";
+        journal["cancelled"] = std::filesystem::exists(folder / ".cancel");
         journal["reason"] = error.what();
         journal["incomplete_pair"] = previous.size() % 2 != 0;
         journal["incidents"].push_back({{"reason",error.what()},{"sides",paths.size()}});

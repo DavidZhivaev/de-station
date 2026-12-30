@@ -394,7 +394,7 @@ int main(int argc, char** argv) {
         } else if (command == "state" && argc == 4) {
             refresh_auth(); result = backend().request("GET", "/works/" + work_id(argv[2]) + "/scan-state");
             write_json(argv[3], result); result = {{"saved", std::filesystem::absolute(argv[3]).string()}};
-        } else if (command == "process" && argc >= 4 && argc <= 6) {
+        } else if ((command == "process" || command == "process-live") && argc >= 4 && argc <= 6) {
             const auto work = argc >= 5 ? work_id(argv[4]) : "";
             const auto state = argc == 6 ? read_json(argv[5]) : Json::object();
             std::unique_ptr<Backend> connection;
@@ -402,7 +402,7 @@ int main(int argc, char** argv) {
                 try { refresh_auth(); } catch (const std::exception&) { std::cerr << "Сессия входа не обновилась; обработка сканов продолжается\n"; }
                 connection = std::make_unique<Backend>(backend());
             }
-            result = process_session(argv[2], argv[3], data, state, work, connection.get());
+            result = process_session(argv[2], argv[3], data, state, work, connection.get(), command == "process-live");
         } else if (command == "prepare" && (argc == 3 || (argc == 4 && std::string(argv[3]) == "offline"))) {
             if (argc == 3) refresh_auth();
             result = prepare(argv[2], data, argc == 4);
