@@ -16,6 +16,7 @@ const works = [
   title,
   subject_name,
   creator_name,
+  parallel_name: '11 класс',
 }));
 const state = {
   initialized: true,
@@ -78,6 +79,28 @@ const state = {
     details: '',
   })),
 };
+state.protocol = {
+  work_id: state.selected.id,
+  rows: state.groups.map((group, i) => ({
+    ...group,
+    group_id: group.id,
+    received: i < 2 ? group.people_count : 0,
+    declared: group.people_count,
+    blanks: i < 2 ? group.people_count * 2 + 1 : 0,
+    uploader: i < 2 ? 'Иванова Е. А.' : '',
+    registration: i < 2 ? group.people_count : 0,
+    extra: i < 2 ? group.people_count : 0,
+    materials: 0,
+    has_protocol: i < 2,
+  })),
+};
+state.trials = [
+  'Анонимный с тестовой частью',
+  'Неанонимный с тестовой частью',
+  'Анонимный без тестовой части',
+  'Неанонимный без тестовой части',
+  'Дополнительный бланк решений',
+].map((name, id) => ({ id, name, size: [438118, 471772, 246319, 275887, 204075][id] }));
 module.exports.call = async (action, data) => {
   if (action === 'works') return { ok: true, result: { items: works, next: null } };
   if (action === 'select')

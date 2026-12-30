@@ -228,11 +228,11 @@ Json process_session(const Path& input, const Path& output, const Path& data,
                                 identity.conflict = true;
                             record["scanned_identity"] = record["identity"] = identity.json(); record["alignment"] = aligned.json();
                             if (identity.type.empty() && aligned.matched < 3) record["not_form"] = true;
-                            if (identity.valid() && aligned.valid() && aligned.layout == identity.type) {
+                            if (aligned.valid() && (identity.type.empty() || aligned.layout == identity.type)) {
                                 const auto canonical = std::filesystem::absolute(output / "aligned" / (stem + ".png"));
                                 save_image(canonical,aligned.image);
                                 record["image"] = canonical.string(); record["image_sha256"] = file_digest(canonical);
-                                record["geometric_type"] = identity.type;
+                                record["geometric_type"] = aligned.layout;
                             }
                         }
                     } catch (const std::exception& error) { record["problem"] = error.what(); }
@@ -277,6 +277,27 @@ Json process_session(const Path& input, const Path& output, const Path& data,
         if (record.value("blank",false)) continue;
         auto page = Page::from_json(record);
         recover_identity(page.identity,state,session_work,observed[page.identity.code]);
+        if (!page.identity.valid() && !page.identity.conflict && page.identity.type.empty() && page.identity.barcodes.size() == 1 &&
+            !session_work.empty() && state.contains("sheet_types") && state.at("sheet_types").contains(page.identity.code) &&
+            record.contains("image") && std::filesystem::exists(data / "models" / "side.json")) {
+            try {
+            const auto image = cv::imread(record.at("image").get<std::string>(),cv::IMREAD_GRAYSCALE);
+            const double back = side_probability(image,read_json(data / "models" / "side.json"));
+            std::vector<std::string> candidates;
+            for (const auto& value : state.at("sheet_types").at(page.identity.code)) {
+                const auto type = value.get<std::string>();
+                if ((type == "blan2" && back >= .98) || (type != "blan2" && back <= .02)) candidates.push_back(type);
+            }
+            if (candidates.size() == 1 && geometry.known(candidates[0])) {
+                const auto original = cv::imread(record.at("original").get<std::string>(),cv::IMREAD_GRAYSCALE);
+                const auto fit = align_page(original,geometry,candidates[0],false);
+                if (fit.valid() && fit.matched >= fit.expected-1 && fit.residual < 3) {
+                    page.identity.type = candidates[0]; page.identity.work = session_work; page.identity.source = "barcode+backend+neural-side";
+                    record["side_probability"] = back;
+                }
+            }
+            } catch (const std::exception& error) { record["side_problem"] = error.what(); }
+        }
         record["identity"] = page.identity.json();
         if (!page.identity.valid() || !geometry.known(page.identity.type)) {
             record["problem"] = page.identity.conflict ? "ambiguous_identity" : "unreadable_identity"; continue;
@@ -728,6 +749,59 @@ Json resume_session(const Path& directory, const Path& data, Backend* backend) {
     const auto prepared = prepare_session(directory,data,backend);
     if (!prepared.at("ready").get<bool>()) return prepared;
     return deliver_session(directory,*backend);
+}
+
+Json trial_scan(const Path& input, const Path& output, const Path& data) {
+    ensure_directory(output);
+    std::vector<Path> files;
+    for (const auto& entry : std::filesystem::directory_iterator(input))
+        if (entry.is_regular_file() && supported(entry.path())) files.push_back(entry.path());
+    std::sort(files.begin(),files.end());
+    std::vector<cv::Mat> images;
+    for (const auto& file : files) input_pages(file,[&](const cv::Mat& image,int) {
+        if (images.size() >= 20) throw std::runtime_error("Для апробации достаточно одного двустороннего листа");
+        images.push_back(image.clone());
+    });
+    if (images.empty()) throw std::runtime_error("Сканер не передал изображения");
+    const auto pdf = std::filesystem::absolute(output / "trial.pdf");
+    write_bytes(pdf,image_pdf(images,"trial"));
+    try {
+        process_session(input,output,data,Json::object(),"",nullptr,false);
+        const auto manifest = read_json(output / "session.json");
+        const auto book = read_json(data / "ids.json").get<std::vector<std::string>>();
+        const auto expected = std::find_if(book.begin(),book.end(),[](const auto& code) {return std::set<char>(code.begin(),code.end()).size() == 10;});
+        int qr = 0, barcodes = 0, centered = 0, handwritten = 0, forms = 0;
+        for (const auto& page : manifest.at("pages")) {
+            if (page.value("blank",false)) continue;
+            ++forms;
+            const auto identity = page.at("identity");
+            qr += identity.value("source","") == "qr" && !identity.value("conflict",false);
+            barcodes += identity.value("barcodes",Json::array()).size() == 1 && !identity.value("conflict",false);
+            const auto alignment = page.value("alignment",Json::object());
+            centered += alignment.value("matched",0) >= alignment.value("expected",99)-1 && alignment.value("residual",99.0) < 3;
+            if (page.contains("fields") && page.at("fields").contains("next")) {
+                std::string number;
+                double minimum = 1;
+                for (const auto& cell : page.at("fields").at("next")) {
+                    const auto probabilities = cell.value("probs",Json::object());
+                    std::string best; double chance = 0;
+                    for (auto it = probabilities.begin(); it != probabilities.end(); ++it) if (it.value().get<double>() > chance) {best = it.key(); chance = it.value();}
+                    number += best; minimum = std::min(minimum,chance);
+                }
+                handwritten += number.size() == 13 && minimum >= .65 && std::find(book.begin(),book.end(),number) != book.end() &&
+                    (identity.value("work","") != "11111111-1111-4111-8111-111111111111" || (expected != book.end() && number == *expected));
+            }
+        }
+        const bool success = images.size() == 2 && forms == 2 && qr == forms && barcodes == forms && centered == forms && handwritten > 0;
+        const std::string message = std::string(images.size() == 2 ? "Обе стороны получены. " : "Проверьте двустороннее сканирование. ") +
+            "Центровка: " + std::to_string(centered) + "/" + std::to_string(images.size()) +
+            ", QR: " + std::to_string(qr) + "/" + std::to_string(images.size()) +
+            ", штрихкод: " + std::to_string(barcodes) + "/" + std::to_string(images.size()) + ". " +
+            (handwritten > 0 ? "Вписанный номер следующего бланка распознан." : "Вписанный номер следующего бланка не подтверждён.");
+        return {{"pdf",pdf.string()},{"success",success},{"message",message}};
+    } catch (const std::exception& error) {
+        return {{"pdf",pdf.string()},{"success",false},{"message",std::string("Не удалось завершить распознавание: ")+error.what()}};
+    }
 }
 
 }

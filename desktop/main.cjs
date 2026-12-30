@@ -68,6 +68,11 @@ app.whenReady().then(async () => {
     'cancelPrint',
     'history',
     'exportHistory',
+    'protocol',
+    'protocolFile',
+    'clearGroup',
+    'trials',
+    'trialScan',
   ]);
   ipcMain.handle('station', async (event, action, data) => {
     if (

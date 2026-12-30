@@ -326,7 +326,8 @@ int main(int argc, char** argv) {
             } while (true);
         } else if (command == "profiles" && argc == 2) {
             result = Scanner().devices();
-        } else if (command == "identify" && argc == 6) result = identify_page(argv[2],data,argv[3],argv[4],argv[5]);
+        } else if (command == "trial" && argc == 4) result = trial_scan(argv[2],argv[3],data);
+        else if (command == "identify" && argc == 6) result = identify_page(argv[2],data,argv[3],argv[4],argv[5]);
         else if (command == "correct" && argc == 7) result = correct_symbol(argv[2],data,argv[3],argv[4],static_cast<size_t>(std::stoul(argv[5])),argv[6]);
         else if (command == "pending" && argc == 2) result = pending_sessions();
         else if (command == "resume" && argc == 3) {

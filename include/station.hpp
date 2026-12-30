@@ -108,6 +108,9 @@ struct Identity {
     bool valid() const { return !type.empty() && !work.empty() && !conflict; }
     Json json() const;
 };
+std::vector<double> side_features(const cv::Mat& image);
+double side_probability(const cv::Mat& image, const Json& model);
+Json trial_scan(const Path& input, const Path& output, const Path& data);
 Identity quick_codes(const cv::Mat& image, const Geometry& geometry);
 Identity parse_qr(const std::string& text, const Geometry& geometry);
 Identity decode_codes(const cv::Mat& original, const Alignment& aligned, const Geometry& geometry);

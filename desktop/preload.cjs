@@ -13,6 +13,11 @@ const actions = new Set([
   'cancelPrint',
   'history',
   'exportHistory',
+  'protocol',
+  'protocolFile',
+  'clearGroup',
+  'trials',
+  'trialScan',
 ]);
 contextBridge.exposeInMainWorld('station', {
   call(action, data = {}) {

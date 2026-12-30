@@ -483,6 +483,14 @@ static void protocol_cases(const Path& data, const Geometry& geometry, const Jso
 }
 
 static void model_cases(const Path& data) {
+    const auto side = read_json(data / "models" / "side.json");
+    const cv::Mat paper(800,600,CV_8U,cv::Scalar(255));
+    const double probability = side_probability(paper,side);
+    require(std::isfinite(probability) && probability >= 0 && probability <= 1,"side_probability_range");
+    auto damaged = side; damaged["hidden"][0] = Json::array();
+    bool rejected = false;
+    try { side_probability(paper,damaged); } catch (const std::exception&) {rejected = true;}
+    require(rejected,"side_model_rejects_bad_dimensions");
     auto projected = combine({{"0",0.2},{"О",0.8}}, {{"0",1}});
     require(std::abs(projected["О"] - 0.8) < 1e-9, "homoglyph_projection");
     require(combine({{"В",1}},{{"b",1}}).at("В") > 0.99,"cyrillic_visual_projection");

@@ -34,6 +34,8 @@ class Controller {
       printing: null,
       groups: [],
       history: [],
+      protocol: { rows: [] },
+      trials: [],
     };
     this.children = new Set();
     this.images = new Map();
@@ -47,6 +49,8 @@ class Controller {
   }
 
   async log(event, details = '') {
+    if (this.state.selected && /^(Сканирование|Отправка материалов)/.test(event))
+      details = 'Работа «' + this.state.selected.title + '». ' + details;
     const record = { event, details, time: new Date().toISOString() };
     await fs.appendFile(path.join(this.root, 'events.jsonl'), JSON.stringify(record) + '\n', {
       mode: 0o600,
@@ -250,9 +254,186 @@ class Controller {
     return this.state;
   }
 
-  async works({ offset = 0 } = {}) {
+  mergeProtocol(result) {
+    const receipts = this.settings.protocolReceipts?.[result.work_id] || [];
+    return {
+      ...result,
+      rows: result.rows.map((row) => {
+        const received = new Set(row.received_codes || []);
+        const codes = new Set(row.scanned_codes || []);
+        let registration = row.registration,
+          extra = row.extra,
+          materials = row.materials;
+        for (const receipt of receipts) {
+          const local = receipt.rows.find((item) => item.id === row.id);
+          if (!local) continue;
+          for (const title of local.titles) received.add(title);
+          for (const [code, type] of Object.entries(local.codes))
+            if (!codes.has(code)) {
+              codes.add(code);
+              if (type.startsWith('tit') || type.startsWith('t3')) registration++;
+              else if (type === 'blan1' || type === 'blan2') extra++;
+              else if (type !== 'prtcl') materials++;
+            }
+        }
+        return {
+          ...row,
+          received: Math.max(row.received, received.size),
+          blanks: Math.max(row.blanks, codes.size),
+          registration,
+          extra,
+          materials,
+          uploader: receipts.some((receipt) => receipt.rows.some((item) => item.id === row.id))
+            ? this.state.user || row.uploader
+            : row.uploader,
+        };
+      }),
+    };
+  }
+
+  async rememberSubmission(manifest, receiptId) {
+    const work = this.state.selected.id;
+    const rows = (
+      this.serverProtocol?.work_id === work ? this.serverProtocol.rows : this.state.protocol.rows
+    ).map((row) => ({ id: row.id, titles: [], codes: {} }));
+    const lookup =
+      this.serverProtocol?.work_id === work ? this.serverProtocol.rows : this.state.protocol.rows;
+    const owners = new Map();
+    for (const chain of manifest.linking?.chains || []) {
+      const row = lookup.find((row) => row.issued_codes?.includes(chain.title));
+      if (!row) continue;
+      const local = rows.find((item) => item.id === row.id);
+      local.titles.push(chain.title);
+      for (const code of [
+        chain.title,
+        ...(chain.blanks || []).map((blank) => (typeof blank === 'string' ? blank : blank.code)),
+      ])
+        if (code) owners.set(code, local);
+    }
+    for (const page of manifest.pages || []) {
+      const code = page.identity?.code,
+        type = page.identity?.type;
+      const direct = lookup.find((row) => row.issued_codes?.includes(code));
+      const owner = owners.get(code) || (direct && rows.find((row) => row.id === direct.id));
+      if (owner && code && type && (type !== 'blan2' || !owner.codes[code]))
+        owner.codes[code] = type;
+    }
+    this.settings.protocolReceipts ||= {};
+    const receipts = (this.settings.protocolReceipts[work] ||= []);
+    if (!receipts.some((receipt) => receipt.id === receiptId))
+      receipts.push({
+        id: receiptId,
+        rows: rows.filter((row) => row.titles.length || Object.keys(row.codes).length),
+      });
+    await atomicJson(this.settingsPath, this.settings);
+    this.state.protocol = this.mergeProtocol(
+      this.serverProtocol?.work_id === work ? this.serverProtocol : this.state.protocol,
+    );
+    this.emit();
+  }
+
+  async protocol() {
+    if (!this.state.selected) throw new Error('Не выбрана работа');
+    const id = this.state.selected.id;
+    const result = await this.request('/works/' + id + '/station/protocol');
+    if (this.state.selected?.id !== id) return this.state;
+    const receipts = this.settings.protocolReceipts?.[id] || [];
+    let changed = false;
+    for (const receipt of receipts) {
+      const before = receipt.rows.length;
+      receipt.rows = receipt.rows.filter((local) => {
+        const row = result.rows.find((row) => row.id === local.id);
+        return (
+          !row ||
+          !Object.keys(local.codes).every((code) => row.scanned_codes?.includes(code)) ||
+          !local.titles.every((code) => row.received_codes?.includes(code))
+        );
+      });
+      changed ||= before !== receipt.rows.length;
+    }
+    if (changed) {
+      this.settings.protocolReceipts[id] = receipts.filter((receipt) => receipt.rows.length);
+      await atomicJson(this.settingsPath, this.settings);
+    }
+    this.serverProtocol = structuredClone(result);
+    this.state.protocol = this.mergeProtocol(result);
+    this.emit();
+    return this.state;
+  }
+
+  async protocolFile({ group }) {
+    const row = this.state.protocol.rows.find((row) => row.id === group);
+    if (!row || !this.state.selected) throw new Error('Группа не найдена');
+    const data = await this.request(
+      '/works/' + this.state.selected.id + '/station/protocol/' + row.group_id,
+      { binary: true },
+    );
+    const file = path.join(
+      this.downloads,
+      'Протокол-' + row.label.replace(/[^а-яА-ЯёЁa-zA-Z0-9 -]/g, '') + '-' + Date.now() + '.pdf',
+    );
+    await fs.mkdir(this.downloads, { recursive: true });
+    await fs.writeFile(file, data, { mode: 0o600, flag: 'wx' });
+    await this.log('Протокол сохранён в Загрузки', this.state.selected.title + ', ' + row.label);
+    return { message: 'Протокол сохранён в папку «Загрузки»' };
+  }
+
+  async clearGroup({ group }) {
+    const row = this.state.protocol.rows.find((row) => row.id === group);
+    if (!row || !this.state.selected) throw new Error('Группа не найдена');
+    if (this.state.scanning || this.state.processing) throw new Error('Завершите текущую задачу');
+    await this.request('/works/' + this.state.selected.id + '/station/protocol/' + row.group_id, {
+      method: 'DELETE',
+    });
+    for (const receipt of this.settings.protocolReceipts?.[this.state.selected.id] || [])
+      receipt.rows = receipt.rows.filter((item) => item.id !== group);
+    await atomicJson(this.settingsPath, this.settings);
+    await this.log('Удалены сканы группы', this.state.selected.title + ', ' + row.label);
+    return this.protocol();
+  }
+
+  async trials() {
+    if (!this.trialCatalog) this.trialCatalog = await this.request('/works/station/trials');
+    this.state.trials = this.trialCatalog.items;
+    this.emit();
+    return this.state;
+  }
+
+  async trialScan() {
+    const scanner = this.requireDevice('scanner');
+    if (this.state.scanning || this.state.processing || this.state.printing)
+      throw new Error('Завершите текущую задачу');
+    this.state.processing = true;
+    this.state.trialScanning = true;
+    this.emit();
+    const folder = path.join(this.root, 'trial-' + randomUUID());
+    try {
+      await fs.mkdir(path.join(folder, 'input'), { recursive: true, mode: 0o700 });
+      await this.run(['scan', scanner, path.join(folder, 'input'), 2]);
+      const result = await this.run([
+        'trial',
+        path.join(folder, 'input'),
+        path.join(folder, 'output'),
+      ]);
+      await fs.mkdir(this.downloads, { recursive: true });
+      const file = path.join(this.downloads, 'Апробация-сканирования-' + Date.now() + '.pdf');
+      await fs.copyFile(result.pdf, file, fs.constants.COPYFILE_EXCL);
+      const message = 'PDF сохранён в папку «Загрузки». ' + result.message;
+      await this.log('Апробация сканирования', message);
+      return { message, warning: !result.success };
+    } finally {
+      await fs.rm(folder, { recursive: true, force: true });
+      this.state.processing = false;
+      this.state.trialScanning = false;
+      this.emit();
+    }
+  }
+
+  async works({ offset = 0, recent = false } = {}) {
     if (!Number.isInteger(offset) || offset < 0) throw new Error('Неверная страница');
-    return this.request(`/works/station/catalog?offset=${offset}&limit=12`);
+    return this.request(
+      `/works/station/catalog?offset=${offset}&limit=50&recent=${recent ? 'true' : 'false'}`,
+    );
   }
 
   async select({ work }) {
@@ -267,7 +448,9 @@ class Controller {
     await atomicJson(this.settingsPath, this.settings);
     this.state.groups = card.groups;
     await this.restoreScan();
+    this.state.protocol = { rows: [] };
     await this.log('Выбрана работа', card.title);
+    await this.protocol().catch((error) => this.log('Ошибка загрузки протокола', error.message));
     return this.state;
   }
 
@@ -323,15 +506,19 @@ class Controller {
   }
 
   requireWork(kind) {
-    if (!this.state.authenticated || !this.state.selected) throw new Error('Выберите работу');
+    if (!this.state.authenticated || !this.state.selected) throw new Error('Не выбрана работа');
+    return this.requireDevice(kind);
+  }
+
+  requireDevice(kind) {
     const device = this.state.equipment[kind];
     if (!device?.selected)
       throw new Error(
         device?.status === 'multiple'
           ? 'Подключите одно подходящее устройство'
           : kind === 'scanner'
-            ? 'Сканер не найден'
-            : 'Принтер не найден',
+            ? 'Подключите двусторонний сканер с поддержкой 300 dpi'
+            : 'Подключите принтер с двусторонней печатью',
       );
     return device.selected;
   }
@@ -540,7 +727,11 @@ class Controller {
     this.state.processing = true;
     this.emit();
     try {
+      const receiptId = this.session;
+      const submittedManifest = await readJson(path.join(this.session, 'output/session.json'), {});
       const result = await this.run(['submit', path.join(this.session, 'output')]);
+      if (result.status === 'delivered')
+        await this.rememberSubmission(submittedManifest, receiptId);
       await this.log('Отправка материалов', JSON.stringify(result));
       await this.loadScan();
       if (result.status === 'delivered') {
@@ -549,6 +740,9 @@ class Controller {
         this.session = null;
         this.images.clear();
         this.state.scan = { pages: [], disputes: 0, ready: false };
+        await this.protocol().catch((error) =>
+          this.log('Ошибка обновления протокола', error.message),
+        );
       } else {
         const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
         if (
@@ -565,22 +759,38 @@ class Controller {
     }
   }
 
-  async print({ group, extra, download = false }) {
-    const printer = this.requireWork('printer');
-    const selected = { ...this.state.selected };
+  async print({ group, extra, trial, download = false }) {
+    if (trial === undefined && !this.state.selected) throw new Error('Не выбрана работа');
+    if (trial !== undefined && (!Number.isInteger(trial) || trial < 0 || trial > 4))
+      throw new Error('Тестовый бланк не найден');
+    const printer = download ? null : this.requireDevice('printer');
+    const selected =
+      trial === undefined
+        ? { ...this.state.selected }
+        : { title: this.state.trials.find((row) => row.id === trial)?.name || 'Тестовая печать' };
     if (this.state.printing) throw new Error('Дождитесь завершения печати');
     if (extra !== undefined && (!Number.isInteger(extra) || extra < 1 || extra > 200))
       throw new Error('Допустимо от 1 до 200 бланков');
-    if (extra === undefined && !this.state.groups.some((g) => g.id === group))
+    if (
+      trial === undefined &&
+      extra === undefined &&
+      !this.state.groups.some((g) => g.id === group)
+    )
       throw new Error('Группа не найдена');
-    const key = extra === undefined ? String(group) : 'extra';
+    const key =
+      trial !== undefined ? 'trial-' + trial : extra === undefined ? String(group) : 'extra';
     this.state.printing = { key, download, phase: 'preparing' };
     this.printAbort = new AbortController();
     this.emit();
     const file = path.join(this.root, `print-${randomUUID()}.pdf`);
     try {
       let pdf;
-      if (extra !== undefined) {
+      if (trial !== undefined) {
+        pdf = await this.request('/works/station/trials/' + trial, {
+          binary: true,
+          signal: this.printAbort.signal,
+        });
+      } else if (extra !== undefined) {
         if (!this.templates) this.templates = await this.request('/works/station/templates');
         let pending = this.settings.pendingExtra;
         if (pending && (pending.work !== selected.id || pending.count !== extra))
@@ -623,7 +833,10 @@ class Controller {
       }
       if (download) {
         await fs.mkdir(this.downloads, { recursive: true });
-        const destination = path.join(this.downloads, `Бланки-${key}-${Date.now()}.pdf`);
+        const destination = path.join(
+          this.downloads,
+          `${trial === undefined ? 'Бланки-' + key : 'Апробация-' + (trial + 1)}-${Date.now()}.pdf`,
+        );
         await fs.copyFile(file, destination, fs.constants.COPYFILE_EXCL);
         await this.log('PDF сохранён в Загрузки', destination);
       } else {
@@ -655,7 +868,7 @@ class Controller {
         if (!done) throw new Error('Истекло время ожидания принтера');
         await this.log('Печать завершена', `${selected.title}, комплект ${key}`);
       }
-      if (extra === undefined) {
+      if (trial === undefined && extra === undefined) {
         await this.request(`/works/${selected.id}/station/materials/${group}/printed`, {
           method: 'POST',
           body: { action: download ? 'download' : 'print' },

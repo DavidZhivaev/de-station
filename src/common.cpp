@@ -90,7 +90,8 @@ std::string image_pdf(const std::vector<cv::Mat>& pages, const std::string& titl
     std::vector<std::string> objects(3 + pages.size() * 3);
     objects[0] = "<< /Type /Catalog /Pages 2 0 R >>";
     objects[1] = "<< /Type /Pages /Count " + std::to_string(pages.size()) + " /Kids [";
-    objects[2] = "<< /Title (" + title + ") /Producer (de-station) >>";
+    const auto pdf_title = title == "trial" ? std::string("<FEFF0410043F0440043E0431043004460438044F00200441043A0430043D04380440043E04320430043D0438044F>") : "(" + title + ")";
+    objects[2] = "<< /Title " + pdf_title + " >>";
     for (size_t i = 0; i < pages.size(); ++i) {
         auto image = gray_image(pages[i]);
         if (image.empty()) throw std::runtime_error("Пустая страница PDF");

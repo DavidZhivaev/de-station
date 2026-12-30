@@ -71,7 +71,7 @@ function toast(message, error = false) {
 }
 function unavailable(kind) {
   if (state.selected && !state.equipment[kind]) return 'Проверяется подключение оборудования';
-  if (!state.selected) return 'Сначала выберите работу';
+  if (!state.selected) return 'Не выбрана работа';
   if (!state.equipment[kind]?.selected)
     return state.equipment[kind]?.status === 'multiple'
       ? 'Подключите одно подходящее устройство'
@@ -84,9 +84,14 @@ function titlebar() {
   return `<div class="titlebar"><img src="assets/icon.svg" alt=""><span>Станция обработки${preview ? ' (пример интерфейса)' : ''}</span><div class="window-actions"><button data-action="minimize" aria-label="Свернуть">${icon('minimize')}</button><button data-action="close" aria-label="Закрыть">${icon('close')}</button></div></div>`;
 }
 function navItem(id, title, symbol, reason = '') {
-  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}>${icon(symbol)}<span>${title}</span>${reason ? '<span class="nav-alert">!</span>' : ''}</button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
+  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}>${icon(symbol)}<span>${title}</span></button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
 }
 let renderedPage = '';
+let worksLoaded = false,
+  worksAt = 0,
+  protocolAt = 0,
+  protocolLoading = false;
+const freshness = 5000;
 function render() {
   const preserve = renderedPage === page;
   const gridScroll = preserve ? document.querySelector('.scan-grid')?.scrollTop || 0 : 0;
@@ -96,8 +101,8 @@ function render() {
     app.innerHTML = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><h1>Авторизация</h1></div><div class="field"><label for="login-name">Логин</label><input class="form-control" id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input class="form-control" id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Авторизация действует 14 дней</div></form></main>`;
     return;
   }
-  if (!state.selected && ['scanning', 'printing'].includes(page)) page = 'works';
-  app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', unavailable('scanner'))}${navItem('printing', 'Печать', 'print', unavailable('printer'))}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
+  if (!state.selected && ['scanning', 'printing', 'protocol'].includes(page)) page = 'works';
+  app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
 
   const grid = document.querySelector('.scan-grid');
   const table = document.querySelector('.table-scroll');
@@ -111,35 +116,179 @@ function pageHeader() {
   const locked = state.scanning || state.processing;
   if (page === 'scanning') {
     title = 'Сканирование материалов';
-    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', 'white', locked || !state.scan.pages.length)}${button(`Спорные (${state.scan.disputes})`, 'disputes', '', locked || !state.scan.disputes)}${button(state.scanning ? 'Отменить' : 'Сканировать', state.scanning ? 'stopScan' : 'scan', state.scanning ? 'red' : '', state.processing || (!state.scanning && Boolean(unavailable('scanner'))) || (!state.scanning && state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024))}${button('Отправить', 'submit', 'green', locked || !state.scan.ready || state.scan.disputes > 0)}</div>`;
+    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', 'white', locked || !state.scan.pages.length)}${button(`Спорные (${state.scan.disputes})`, 'disputes', '', locked || !state.scan.disputes)}${button(state.scanning ? 'Отменить' : 'Сканировать', state.scanning ? 'stopScan' : 'scan', state.scanning ? 'red' : '', state.processing || (!state.scanning && state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024))}${button('Отправить', 'submit', 'green', locked || !state.scan.ready || state.scan.disputes > 0)}</div>`;
   }
   if (page === 'printing') {
     title = 'Печать бланков';
     actions =
       state.printing?.key === 'extra'
         ? button('Отменить', 'cancelPrint', 'red extra-action')
-        : button(
-            'Дополнительные бланки',
-            'extra',
-            'extra-action',
-            Boolean(state.printing) || Boolean(unavailable('printer')),
-          );
+        : button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
   }
+  if (page === 'works' && worksLoaded)
+    actions = button(
+      'Обновить',
+      'refresh-works',
+      '',
+      loadingWorks || Date.now() - worksAt < freshness,
+    );
+  if (page === 'protocol') {
+    title = 'Протокол проведения работы';
+    actions = button(
+      'Обновить',
+      'refresh-protocol',
+      '',
+      protocolLoading || Date.now() - protocolAt < freshness,
+    );
+  }
+  if (page === 'trials') title = 'Апробация оборудования';
   if (page === 'history') {
     title = 'Логи событий';
-    actions = button(icon('download') + 'Скачать', 'exportHistory');
+    actions = button('Скачать', 'exportHistory');
   }
   return `<header class="page-header"><div class="page-header-title"><h1>${title}</h1></div><div class="page-header-actions">${actions}</div></header>`;
 }
 function pagination(count, server = false) {
   return server && nextWorks !== null
-    ? '<footer class="pagination">' + button('Показать ещё', 'more-works', 'white') + '</footer>'
+    ? '<footer class="pagination">' +
+        button('Показать ещё', 'more-works', 'white', loadingWorks) +
+        '</footer>'
     : '';
 }
 
+function deviceMessage(kind) {
+  return kind === 'scanner'
+    ? 'Подключите двусторонний сканер с поддержкой 300 dpi'
+    : 'Подключите принтер с двусторонней печатью';
+}
+async function loadProtocol() {
+  if (protocolLoading || !state.selected) return;
+  protocolLoading = true;
+  render();
+  try {
+    await call('protocol');
+    protocolAt = Date.now();
+    setTimeout(() => {
+      if (page === 'protocol') render();
+    }, freshness);
+  } finally {
+    protocolLoading = false;
+    render();
+  }
+}
+setInterval(() => {
+  if (state.authenticated && state.selected)
+    loadProtocol().catch((error) => {
+      if (page === 'protocol') toast(error.message, true);
+    });
+}, 60000);
+function protocolContent() {
+  const rows = state.protocol?.rows || [];
+  const metrics = ['received', 'declared', 'blanks', 'registration', 'extra', 'materials'];
+  const sums = Object.fromEntries(
+    metrics.map((key) => [key, rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0)]),
+  );
+  return (
+    '<section class="surface"><div class="table-scroll"><table class="table protocol-table"><thead class="bg-table-head"><tr><th>' +
+    (rows.some((row) => row.kind === 'room') ? 'Аудитория' : 'Класс') +
+    '</th><th>Получено</th><th>Заявлено</th><th>Бланков</th><th>Загрузивший</th><th>Рег</th><th>Доп</th><th>Мат</th><th></th></tr></thead><tbody>' +
+    (rows
+      .map(
+        (row) =>
+          '<tr><td>' +
+          esc(row.label) +
+          '</td><td>' +
+          row.received +
+          '</td><td>' +
+          row.declared +
+          '</td><td>' +
+          row.blanks +
+          '</td><td>' +
+          esc(row.uploader || 'Нет загрузок') +
+          '</td><td>' +
+          row.registration +
+          '</td><td>' +
+          row.extra +
+          '</td><td>' +
+          row.materials +
+          '</td><td><div class="row-actions">' +
+          button('Протокол', 'protocol-file', '', !row.has_protocol, 'data-id="' + row.id + '"') +
+          button(
+            '<i class="app-icon delete" aria-hidden="true"></i>',
+            'clear-group',
+            'red',
+            !row.blanks || state.scanning || state.processing,
+            'aria-label="Удалить бланки группы ' + esc(row.label) + '" data-id="' + row.id + '"',
+          ) +
+          '</div></td></tr>',
+      )
+      .join('') ||
+      '<tr><td colspan="9" class="loading-row">' +
+        (protocolLoading ? 'Загрузка протокола...' : 'Нет групп в работе') +
+        '</td></tr>') +
+    '</tbody><tfoot><tr><td>Итого в аудитории</td><td>' +
+    sums.received +
+    '</td><td>' +
+    sums.declared +
+    '</td><td>' +
+    sums.blanks +
+    '</td><td></td><td>' +
+    sums.registration +
+    '</td><td>' +
+    sums.extra +
+    '</td><td>' +
+    sums.materials +
+    '</td><td></td></tr></tfoot></table></div></section>'
+  );
+}
+function trialsContent() {
+  return (
+    '<section class="trial-surface"><section><h2>Апробация печати</h2><div class="table-scroll"><table class="table trial-table"><thead class="bg-table-head"><tr><th>Наименование</th><th>Размер</th><th></th></tr></thead><tbody>' +
+    (state.trials || [])
+      .map(
+        (row) =>
+          '<tr><td>' +
+          esc(row.name) +
+          '</td><td>' +
+          (row.size / 1024 < 1024
+            ? (row.size / 1024).toFixed(0) + ' КБ'
+            : (row.size / 1048576).toFixed(1) + ' МБ') +
+          '</td><td class="actions-cell"><div class="row-actions">' +
+          button(
+            'Скачать',
+            'trial-download',
+            'white',
+            Boolean(state.printing) || state.processing,
+            'data-id="' + row.id + '"',
+          ) +
+          (state.printing?.key === 'trial-' + row.id
+            ? button('Отменить', 'cancelPrint', 'red')
+            : button(
+                'Печать',
+                'trial-print',
+                '',
+                Boolean(state.printing) || state.processing,
+                'data-id="' + row.id + '"',
+              )) +
+          '</div></td></tr>',
+      )
+      .join('') +
+    '</tbody></table></div></section><section class="trial-scanner"><div><h2>Апробация сканирования</h2><p>Для проверки сканера выполните тестовую печать (подойдёт и любой другой бланк), далее положите его в сканер, выполните сканирование. Далее станция автоматически проверит корректность центровки и распознавания.</p></div>' +
+    button(
+      state.trialScanning ? 'Проверка...' : 'Сканировать',
+      'trial-scan',
+      '',
+      state.processing || state.scanning || Boolean(state.printing),
+    ) +
+    '</section></section>'
+  );
+}
+
 function content() {
+  if (page === 'protocol') return protocolContent();
+  if (page === 'trials') return trialsContent();
   if (page === 'works')
-    return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th></th></tr></thead><tbody>${loadingWorks ? '<tr><td colspan="4" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td class="actions-cell">${state.selected?.id === work.id ? button(icon('check') + 'Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="4" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
+    return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
     return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : 'Duplex, 300 DPI'}</span></footer></section>`;
   if (page === 'printing')
@@ -160,7 +309,7 @@ function content() {
 
         .map(
           (event) =>
-            `<tr><td><span class="history-event">${esc(event.event === 'Ошибка' ? 'Ошибка: ' + event.details.replace(/^\w+: /, '') : event.event)}</span></td><td class="history-time">${date(event.time)}</td></tr>`,
+            `<tr><td><span class="history-event">${esc(event.event + (event.details ? ': ' + (event.details.length > 240 ? event.details.slice(0, 237) + '...' : event.details) : ''))}</span></td><td class="history-time">${date(event.time)}</td></tr>`,
         )
         .join('') || '<tr><td colspan="2" class="loading-row">Событий пока нет</td></tr>'
     }</tbody></table></div>${pagination(state.history.length)}</section>`;
@@ -195,54 +344,51 @@ function showVerification() {
       cells.length && ['next', 'last', 'reserve', 'registration'].includes(name.split('.')[0]),
   );
   modal(
-    'Проверьте распознавание',
-    '<p class="verify-counter">Осталось проверить: ' +
-      state.scan.disputes +
-      '</p>' +
-      (fields.length
-        ? fields
-            .map(([name, cells]) => {
-              const values = cells.map((cell) =>
-                cell.empty
-                  ? ['', 0]
-                  : Object.entries(cell.probs || {}).sort((a, b) => b[1] - a[1])[0] || ['?', 0],
-              );
-              return (
-                '<section class="review-field"><h3>' +
-                esc(fieldName(name)) +
-                '</h3>' +
-                (verifyPage.crops?.[name]
-                  ? '<img class="field-crop" src="' +
-                    esc(verifyPage.crops[name].url) +
-                    '" alt="Исходное рукописное поле">'
-                  : '<p>Фрагмент поля недоступен</p>') +
-                '<div class="cell-confidence">' +
-                values
-                  .map(
-                    ([value, chance]) =>
-                      '<div class="confidence ' +
-                      (chance >= 0.85 ? 'high' : chance >= 0.65 ? 'medium' : 'low') +
-                      '"><strong>' +
-                      esc(value) +
-                      '</strong><small>' +
-                      Math.round(chance * 100) +
-                      '%</small></div>',
-                  )
-                  .join('') +
-                '</div>' +
-                '<label>Исправьте при необходимости (' +
-                cells.length +
-                ' цифр)<input class="form-control review-value" data-field="' +
-                esc(name) +
-                '" inputmode="numeric" maxlength="' +
-                cells.length +
-                '" value="' +
-                esc(values.every((v) => !v[0]) ? '' : values.map((v) => v[0] || '?').join('')) +
-                '"></label></section>'
-              );
-            })
-            .join('')
-        : identityInputs()),
+    'Проверьте распознавание (осталось: ' + state.scan.disputes + ')',
+    fields.length
+      ? fields
+          .map(([name, cells]) => {
+            const values = cells.map((cell) =>
+              cell.empty
+                ? ['', 0]
+                : Object.entries(cell.probs || {}).sort((a, b) => b[1] - a[1])[0] || ['?', 0],
+            );
+            return (
+              '<section class="review-field"><h3>' +
+              esc(fieldName(name)) +
+              '</h3>' +
+              (verifyPage.crops?.[name]
+                ? '<img class="field-crop" src="' +
+                  esc(verifyPage.crops[name].url) +
+                  '" alt="Исходное рукописное поле">'
+                : '<p>Фрагмент поля недоступен</p>') +
+              '<div class="cell-confidence">' +
+              values
+                .map(
+                  ([value, chance]) =>
+                    '<div class="confidence ' +
+                    (chance >= 0.85 ? 'high' : chance >= 0.65 ? 'medium' : 'low') +
+                    '"><strong>' +
+                    esc(value) +
+                    '</strong><small>' +
+                    Math.round(chance * 100) +
+                    '%</small></div>',
+                )
+                .join('') +
+              '</div>' +
+              '<label>Исправьте при необходимости (' +
+              cells.length +
+              ' цифр)<input class="form-control review-value" data-field="' +
+              esc(name) +
+              '" inputmode="numeric" maxlength="' +
+              cells.length +
+              '" value="' +
+              esc(values.every((v) => !v[0]) ? '' : values.map((v) => v[0] || '?').join('')) +
+              '"></label></section>'
+            );
+          })
+          .join('')
+      : identityInputs(),
     button('Закрыть', 'dismiss', 'white') + button('Подтвердить', 'confirm-verify'),
     true,
   );
@@ -277,7 +423,12 @@ async function loadWorks(append = false) {
   loadingWorks = true;
   render();
   try {
-    const result = await call('works', { offset: workOffset });
+    const result = await call('works', { offset: workOffset, recent: !append });
+    worksLoaded = true;
+    worksAt = Date.now();
+    setTimeout(() => {
+      if (page === 'works') render();
+    }, freshness);
     works = append
       ? [...new Map([...works, ...result.items].map((work) => [work.id, work])).values()]
       : result.items;
@@ -309,16 +460,66 @@ async function handle(action, target) {
     page = target.dataset.page;
     tablePage = 0;
     render();
-    if (page === 'works') await loadWorks();
-    if (page === 'printing') {
-      try {
-        await call('select', { work: state.selected });
-        render();
-      } catch (error) {
-        toast(error.message, true);
-      }
+    if (page === 'works' && !worksLoaded) await loadWorks();
+    if (page === 'protocol' && (!protocolAt || state.protocol?.work_id !== state.selected?.id))
+      await loadProtocol();
+    if (page === 'trials' && !state.trials?.length) {
+      await call('trials');
+      render();
+    }
+    if (page === 'scanning' || page === 'printing') {
+      const reason = unavailable(page === 'scanning' ? 'scanner' : 'printer');
+      if (reason) toast(deviceMessage(page === 'scanning' ? 'scanner' : 'printer'), true);
     }
     return;
+  }
+  if (action === 'refresh-works') return loadWorks();
+  if (action === 'refresh-protocol') return loadProtocol();
+  if (action === 'protocol-file') {
+    const result = await call('protocolFile', { group: Number(target.dataset.id) });
+    toast(result.message);
+    return;
+  }
+  if (action === 'clear-group') {
+    const row = state.protocol.rows.find((row) => row.id === Number(target.dataset.id));
+    return modal(
+      'Удалить бланки группы',
+      '<p>Удалить загруженные бланки группы «' +
+        esc(row.label) +
+        '»? Распознавание и результаты этой группы будут сброшены.</p>',
+      button('Отмена', 'dismiss', 'white') +
+        button('Удалить', 'confirmed-clear-group', 'red', false, 'data-id="' + row.id + '"'),
+    );
+  }
+  if (action === 'confirmed-clear-group') {
+    target.disabled = true;
+    await call('clearGroup', { group: Number(target.dataset.id) });
+    modalRoot.innerHTML = '';
+    toast('Бланки группы удалены');
+    render();
+    return;
+  }
+  if (action === 'trial-download' || action === 'trial-print') {
+    if (action === 'trial-print' && !state.equipment.printer?.selected)
+      return toast(deviceMessage('printer'), true);
+    return performPrint({
+      trial: Number(target.dataset.id),
+      download: action === 'trial-download',
+    });
+  }
+  if (action === 'trial-scan') {
+    if (unavailable('scanner') && !state.equipment.scanner?.selected)
+      return toast(deviceMessage('scanner'), true);
+    const result = await call('trialScan');
+    toast(result.message, result.warning);
+    render();
+    return;
+  }
+  if (
+    ['scan', 'print', 'extra-print', 'confirmed-print', 'confirmed-extra-print'].includes(action)
+  ) {
+    const kind = action === 'scan' ? 'scanner' : 'printer';
+    if (!state.equipment[kind]?.selected) return toast(deviceMessage(kind), true);
   }
   if (action === 'more-works') {
     workOffset = nextWorks;
@@ -463,6 +664,12 @@ document.addEventListener('keydown', (event) => {
 });
 window.station.subscribe((value) => {
   if (state.authenticated && !value.authenticated) modalRoot.innerHTML = '';
+  if (state.authenticated && !value.authenticated) {
+    works = [];
+    worksLoaded = false;
+    worksAt = 0;
+    protocolAt = 0;
+  }
   state = value;
   render();
 });

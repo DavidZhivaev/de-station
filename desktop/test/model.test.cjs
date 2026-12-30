@@ -183,3 +183,70 @@ test('проверка полей отклоняет весь неверный �
   assert.equal(calls, 13);
   assert.equal(controller.state.processing, false);
 });
+
+test('скачивание тестового комплекта доступно без работы и принтера', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Controller } = require('../controller.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-trial-'));
+  try {
+    const controller = new Controller(folder, path.join(folder, 'downloads'), () => {});
+    controller.request = async (route) => {
+      assert.equal(route, '/works/station/trials/0');
+      return Buffer.from('%PDF-test');
+    };
+    controller.run = async () => {
+      throw new Error('Печать вызываться не должна');
+    };
+    const result = await controller.print({ trial: 0, download: true });
+    assert.match(result.message, /Загрузки/);
+    assert.equal((await fs.readdir(path.join(folder, 'downloads'))).length, 1);
+    await assert.rejects(controller.print({ trial: 0 }), /Подключите принтер/);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('локальный протокол объединяет подтверждения без двойного подсчёта', () => {
+  const { Controller } = require('../controller.cjs');
+  const controller = new Controller('/tmp', '/tmp', () => {});
+  controller.settings.protocolReceipts = {
+    work: [{ rows: [{ id: 1, titles: ['title'], codes: { title: 'tit3a', blank: 'blan1' } }] }],
+  };
+  const result = {
+    work_id: 'work',
+    rows: [
+      {
+        id: 1,
+        received: 0,
+        received_codes: [],
+        scanned_codes: [],
+        blanks: 0,
+        registration: 0,
+        extra: 0,
+        materials: 0,
+      },
+    ],
+  };
+  assert.deepEqual(
+    Object.fromEntries(
+      ['received', 'blanks', 'registration', 'extra'].map((key) => [
+        key,
+        controller.mergeProtocol(result).rows[0][key],
+      ]),
+    ),
+    { received: 1, blanks: 2, registration: 1, extra: 1 },
+  );
+  result.rows[0] = {
+    ...result.rows[0],
+    received: 1,
+    received_codes: ['title'],
+    scanned_codes: ['title', 'blank'],
+    blanks: 2,
+    registration: 1,
+    extra: 1,
+  };
+  assert.equal(controller.mergeProtocol(result).rows[0].blanks, 2);
+  assert.equal(controller.mergeProtocol(result).rows[0].extra, 1);
+});
