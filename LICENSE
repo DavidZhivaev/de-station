@@ -56,3 +56,6 @@
 программы. Условия компонентов Chromium входят в комплект Electron.
 Шрифты Lato распространяются по SIL Open Font License 1.1:
 полный текст находится в desktop/assets/Lato-LICENSE.txt.
+Стили компонентов и иконки UI2 взяты из предоставленного проекта
+gia11-interface-recovery. Уведомления сохранены в
+desktop/assets/UI2-NOTICES.txt и desktop/assets/Bootstrap-LICENSE.txt.

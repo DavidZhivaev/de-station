@@ -1,0 +1,7 @@
+Стили компонентов, шрифты Lato и шрифт иконок взяты из предоставленного проекта gia11-interface-recovery.
+Источник стилей: readable/browser/styles-5ZKIZARQ.css.
+Источник иконок: readable/browser/assets/scss/icon-font.css.
+Используются исходные правила кнопок, таблиц, полей, модальных окон, пагинации и бокового меню.
+Шрифты Lato: SIL Open Font License 1.1, см. Lato-LICENSE.txt.
+Исходные права и условия сторонних компонентов сохраняются.
+Bootstrap: The Bootstrap Authors, MIT, см. Bootstrap-LICENSE.txt.
