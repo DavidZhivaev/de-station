@@ -267,7 +267,8 @@ Json equipment(const std::string& kind) {
     for (const auto& item : previous) {
         const auto present = std::any_of(available.begin(),available.end(),[&](const Json& d){return d.at("id") == item.at("id");});
         if (!present) events.push_back({{"event","disconnected"},{"id",item.at("id")},{"time",std::time(nullptr)}});
-        if (!present && item.at("id") == old.value("id","") && (preferred.empty() || preferred == item.at("id"))) preferred = item.at("id");
+        const auto id = item.at("id").get<std::string>();
+        if (!present && id == old.value("id","") && (preferred.empty() || preferred == id)) preferred = id;
     }
     auto report = device_selection(available,preferred);
     if (preferred.empty()) preferred = report.value("id","");

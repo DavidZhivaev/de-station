@@ -565,7 +565,7 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     catch (const std::runtime_error&) { damaged = true; }
     require(damaged && !std::filesystem::exists(folder / "result" / "outbox.json"),"corrupted_scan_blocks_stale_export");
     require(process_session(folder/"input.pdf",folder/"result",data,state,work).at("ready"),"recover_corrupt_aligned");
-    require(file_digest(aligned_path) == manifest.at("pages")[0].at("image_sha256"),"recovered_aligned_matches");
+    require(file_digest(aligned_path) == manifest.at("pages")[0].at("image_sha256").get<std::string>(),"recovered_aligned_matches");
     auto single_state = state; single_state["expected_rounds"] = 1; single_state["has_written_part"] = true; single_state["red_marks_important"] = false;
     manifest = read_json(folder / "result" / "session.json");
     manifest["pages"][0]["fields"]["verdict.0"] = field_json(digits("03"));
