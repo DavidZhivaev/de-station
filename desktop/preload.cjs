@@ -1,5 +1,20 @@
-const {contextBridge, ipcRenderer} = require('electron');
-const actions = new Set(['initialize', 'login', 'logout', 'works', 'select', 'scan', 'stopScan', 'reset', 'submit', 'verify', 'print', 'cancelPrint', 'history', 'exportHistory']);
+const { contextBridge, ipcRenderer } = require('electron');
+const actions = new Set([
+  'initialize',
+  'login',
+  'logout',
+  'works',
+  'select',
+  'scan',
+  'stopScan',
+  'reset',
+  'submit',
+  'verify',
+  'print',
+  'cancelPrint',
+  'history',
+  'exportHistory',
+]);
 contextBridge.exposeInMainWorld('station', {
   call(action, data = {}) {
     if (!actions.has(action)) return Promise.reject(new Error('Неизвестная команда'));
@@ -12,5 +27,5 @@ contextBridge.exposeInMainWorld('station', {
   },
   window(action) {
     if (['minimize', 'close'].includes(action)) ipcRenderer.send('window', action);
-  }
+  },
 });

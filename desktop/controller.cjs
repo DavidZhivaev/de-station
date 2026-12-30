@@ -1,10 +1,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
-const {spawn} = require('node:child_process');
-const {randomUUID} = require('node:crypto');
-const {Worker} = require('node:worker_threads');
-const {shortName, scanView, atomicJson, readJson, allowedWork} = require('./model.cjs');
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { Worker } = require('node:worker_threads');
+const { shortName, scanView, atomicJson, readJson, allowedWork } = require('./model.cjs');
 
 class Controller {
   constructor(root, downloads, publish) {
@@ -16,7 +16,18 @@ class Controller {
     this.binary = process.env.DE_CORE || path.join(os.homedir(), '.local/bin/de-station');
     this.base = process.env.DE_BACKEND || 'https://ex.1580.ru/api';
     if (!this.base.startsWith('https://')) throw new Error('Для API нужен HTTPS');
-    this.state = {initialized: false, authenticated: false, selected: null, equipment: {}, scan: {pages: [], disputes: 0, ready: false}, scanning: false, processing: false, printing: null, groups: [], history: []};
+    this.state = {
+      initialized: false,
+      authenticated: false,
+      selected: null,
+      equipment: {},
+      scan: { pages: [], disputes: 0, ready: false },
+      scanning: false,
+      processing: false,
+      printing: null,
+      groups: [],
+      history: [],
+    };
     this.children = new Set();
     this.images = new Map();
     this.refreshing = null;
@@ -24,40 +35,66 @@ class Controller {
     this.closed = false;
   }
 
-  emit() { if (!this.closed) this.publish(structuredClone(this.state)); }
+  emit() {
+    if (!this.closed) this.publish(structuredClone(this.state));
+  }
 
   async log(event, details = '') {
-    const record = {event, details, time: new Date().toISOString()};
-    await fs.appendFile(path.join(this.root, 'events.jsonl'), JSON.stringify(record) + '\n', {mode: 0o600});
+    const record = { event, details, time: new Date().toISOString() };
+    await fs.appendFile(path.join(this.root, 'events.jsonl'), JSON.stringify(record) + '\n', {
+      mode: 0o600,
+    });
     this.state.history.unshift(record);
-    
+
     this.emit();
   }
 
   run(args, extra = {}) {
     return new Promise((resolve, reject) => {
-      const child = spawn(this.binary, args.map(String), {env: {...process.env, DE_AUTH: this.authPath, ...extra}, stdio: ['ignore', 'pipe', 'pipe']});
+      const child = spawn(this.binary, args.map(String), {
+        env: { ...process.env, DE_AUTH: this.authPath, ...extra },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
       this.children.add(child);
-      let out = '', err = '';
-      const timer = setTimeout(() => child.kill('SIGTERM'), 15 * 60 * 1000);
-      child.stdout.on('data', data => {out += data; if (out.length > 32 * 1024 * 1024) child.kill();});
-      child.stderr.on('data', data => {err = (err + data).slice(-20000);});
+      let out = '',
+        err = '';
+      const timeout =
+        args[0] === 'scan' || args[0].startsWith('process')
+          ? 0
+          : args[0] === 'equipment'
+            ? 30000
+            : 15 * 60 * 1000;
+      const timer = timeout ? setTimeout(() => child.kill('SIGTERM'), timeout) : null;
+      child.stdout.on('data', (data) => {
+        out += data;
+        if (out.length > 32 * 1024 * 1024) child.kill();
+      });
+      child.stderr.on('data', (data) => {
+        err = (err + data).slice(-20000);
+      });
       child.on('error', reject);
-      child.on('close', code => {
+      child.on('close', (code) => {
         clearTimeout(timer);
         this.children.delete(child);
         let result;
-        try { result = JSON.parse(out); } catch {}
+        try {
+          result = JSON.parse(out);
+        } catch {}
         if ((code === 0 || code === 3) && result) return resolve(result);
         let message = err.trim();
-        try { message = JSON.parse(message.split('\n').at(-1)).error; } catch {}
+        try {
+          message = JSON.parse(message.split('\n').at(-1)).error;
+        } catch {}
         reject(new Error(message || `Ядро завершило задачу (${code})`));
       });
     });
   }
 
   async refresh() {
-    if (!this.refreshing) this.refreshing = this.run(['refresh']).finally(() => {this.refreshing = null;});
+    if (!this.refreshing)
+      this.refreshing = this.run(['refresh']).finally(() => {
+        this.refreshing = null;
+      });
     await this.refreshing;
     const auth = await readJson(this.authPath, null);
     if (!auth || Date.parse(auth.session_expires_at) <= Date.now()) {
@@ -69,7 +106,7 @@ class Controller {
 
   async expire() {
     if (this.state.scanning) await this.stopScan();
-    await fs.rm(this.authPath, {force: true});
+    await fs.rm(this.authPath, { force: true });
     this.state.authenticated = false;
     this.state.selected = null;
     this.state.groups = [];
@@ -79,19 +116,29 @@ class Controller {
     this.emit();
   }
 
-  async request(route, {method = 'GET', body, binary = false, signal} = {}) {
+  async request(route, { method = 'GET', body, binary = false, signal } = {}) {
     const auth = await this.refresh();
-    const response = await fetch(this.base + route, {method, signal: signal || AbortSignal.timeout(120000), redirect: 'error', headers: {Authorization: `Bearer ${auth.access_token}`, 'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)});
+    const response = await fetch(this.base + route, {
+      method,
+      signal: signal || AbortSignal.timeout(120000),
+      redirect: 'error',
+      headers: { Authorization: `Bearer ${auth.access_token}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) await this.expire();
       const data = await response.json().catch(() => ({}));
-      throw new Error(typeof data.detail === 'string' ? data.detail : `Ошибка сервера (${response.status})`);
+      throw new Error(
+        typeof data.detail === 'string' ? data.detail : `Ошибка сервера (${response.status})`,
+      );
     }
     if (binary) {
-      if (!response.headers.get('content-type')?.startsWith('application/pdf')) throw new Error('Сервер не вернул PDF');
+      if (!response.headers.get('content-type')?.startsWith('application/pdf'))
+        throw new Error('Сервер не вернул PDF');
       const length = Number(response.headers.get('content-length'));
       if (length > 512 * 1024 * 1024) throw new Error('PDF превышает 512 МБ');
-      const chunks = []; let size = 0;
+      const chunks = [];
+      let size = 0;
       for await (const chunk of response.body) {
         size += chunk.length;
         if (size > 512 * 1024 * 1024) throw new Error('PDF превышает 512 МБ');
@@ -103,16 +150,26 @@ class Controller {
   }
 
   async initialize() {
-    await fs.mkdir(this.root, {recursive: true, mode: 0o700});
+    await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     await fs.chmod(this.root, 0o700);
     this.settings = await readJson(this.settingsPath, {});
     const journal = await fs.readFile(path.join(this.root, 'events.jsonl'), 'utf8').catch(() => '');
-    this.state.history = journal.trim().split('\n').filter(Boolean).flatMap(line => {try {return [JSON.parse(line)];} catch {return [];}}).reverse();
+    this.state.history = journal
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line)];
+        } catch {
+          return [];
+        }
+      })
+      .reverse();
     const auth = await readJson(this.authPath, null);
     if (auth && Date.parse(auth.session_expires_at) > Date.now()) {
       this.state.authenticated = true;
       this.state.user = this.settings.user || '';
-      try {this.state.user = shortName(await this.request('/auth/station/me'));} catch {}
       this.state.selected = this.settings.selected || null;
       await this.restoreScan();
     } else await this.expire();
@@ -123,7 +180,8 @@ class Controller {
     this.equipmentTimer = setInterval(() => this.pollEquipment(), 12000);
     this.deadlineTimer = setInterval(async () => {
       const auth = await readJson(this.authPath, null).catch(() => null);
-      if (this.state.authenticated && (!auth || Date.parse(auth.session_expires_at) <= Date.now())) await this.expire();
+      if (this.state.authenticated && (!auth || Date.parse(auth.session_expires_at) <= Date.now()))
+        await this.expire();
     }, 10000);
     if (this.state.authenticated) this.warmTemplates();
     return this.state;
@@ -141,13 +199,18 @@ class Controller {
       const resources = await this.run(['resources']);
       this.state.memoryAvailable = resources.memory_available;
       this.emit();
-    } catch (error) { this.state.deviceError = error.message; this.emit(); }
-    finally { this.polling = false; }
+    } catch (error) {
+      this.state.deviceError = error.message;
+      this.emit();
+    } finally {
+      this.polling = false;
+    }
   }
 
-  async login({login, password}) {
-    if (typeof login !== 'string' || typeof password !== 'string' || !login.trim() || !password) throw new Error('Введите логин и пароль');
-    await this.run(['login', this.authPath], {DE_LOGIN: login.trim(), DE_PASSWORD: password});
+  async login({ login, password }) {
+    if (typeof login !== 'string' || typeof password !== 'string' || !login.trim() || !password)
+      throw new Error('Введите логин и пароль');
+    await this.run(['login', this.authPath], { DE_LOGIN: login.trim(), DE_PASSWORD: password });
     this.state.authenticated = true;
     this.state.user = shortName(await this.request('/auth/station/me')) || login;
     this.settings.user = this.state.user;
@@ -160,30 +223,40 @@ class Controller {
   }
 
   async warmTemplates() {
-    try { this.templates = await this.request('/works/station/templates'); }
-    catch (error) { await this.log('Ошибка получения шаблонов', error.message); }
+    try {
+      this.templates = await this.request('/works/station/templates');
+    } catch (error) {
+      await this.log('Ошибка получения шаблонов', error.message);
+    }
   }
 
   async logout() {
-    if (this.state.scanning || this.state.processing || this.state.printing) throw new Error('Сначала завершите текущую задачу');
-    try {await this.run(['logout']);}
-    catch (error) {await this.log('Сервер не подтвердил выход', error.message);}
+    if (this.state.scanning || this.state.processing || this.state.printing)
+      throw new Error('Сначала завершите текущую задачу');
+    try {
+      await this.run(['logout']);
+    } catch (error) {
+      await this.log('Сервер не подтвердил выход', error.message);
+    }
     await this.expire();
     await this.log('Выполнен выход');
     return this.state;
   }
 
-  async works({offset = 0} = {}) {
+  async works({ offset = 0 } = {}) {
     if (!Number.isInteger(offset) || offset < 0) throw new Error('Неверная страница');
     return this.request(`/works/station/catalog?offset=${offset}&limit=12`);
   }
 
-  async select({work}) {
+  async select({ work }) {
     allowedWork(work?.id);
-    if (this.state.scanning || this.state.processing || this.state.printing) throw new Error('Сначала завершите текущую задачу');
+    if (this.state.scanning || this.state.processing || this.state.printing)
+      throw new Error('Сначала завершите текущую задачу');
     const card = await this.request(`/works/${work.id}/station/print`);
-    this.state.selected = {id: card.id, title: card.title};
+    this.state.selected = { id: card.id, title: card.title };
     this.settings.selected = this.state.selected;
+    this.settings.groups ||= {};
+    this.settings.groups[card.id] = card.groups;
     await atomicJson(this.settingsPath, this.settings);
     this.state.groups = card.groups;
     await this.restoreScan();
@@ -193,24 +266,30 @@ class Controller {
 
   async restoreScan() {
     const id = this.state.selected?.id;
-    if (id) {
-      try {this.state.groups = (await this.request(`/works/${id}/station/print`)).groups;}
-      catch (error) {await this.log('Ошибка загрузки комплектов', error.message);}
-    }
+    this.state.groups = id ? this.settings.groups?.[id] || [] : [];
     this.session = id ? this.settings.sessions?.[id] : null;
-    this.state.scan = {pages: [], disputes: 0, ready: false};
+    this.state.scan = { pages: [], disputes: 0, ready: false };
     if (!this.session) return;
+    const attempt = await readJson(path.join(this.session, 'output/attempt.json'), null);
+    if (attempt?.status === 'delivered') {
+      delete this.settings.sessions[id];
+      await atomicJson(this.settingsPath, this.settings);
+      this.session = null;
+      this.images.clear();
+      return;
+    }
     await this.loadScan();
     const acquisition = await readJson(path.join(this.session, 'input/acquisition.json'), null);
     if (acquisition && !['complete'].includes(acquisition.status)) {
-      this.state.scan.recovery = 'Предыдущее сканирование было прервано. Проверьте податчик и продолжите';
+      this.state.scan.recovery =
+        'Предыдущее сканирование было прервано. Проверьте податчик и продолжите';
     }
   }
 
   async loadScan() {
     if (!this.session) return;
     const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
-    this.images = new Map((manifest.pages || []).map(p => [p.stem, p]));
+    this.images = new Map((manifest.pages || []).map((p) => [p.stem, p]));
     this.state.scan = scanView(manifest);
     this.emit();
   }
@@ -218,7 +297,14 @@ class Controller {
   requireWork(kind) {
     if (!this.state.authenticated || !this.state.selected) throw new Error('Выберите работу');
     const device = this.state.equipment[kind];
-    if (!device?.selected) throw new Error(device?.status === 'multiple' ? 'Подключите одно подходящее устройство' : kind === 'scanner' ? 'Сканер не найден' : 'Принтер не найден');
+    if (!device?.selected)
+      throw new Error(
+        device?.status === 'multiple'
+          ? 'Подключите одно подходящее устройство'
+          : kind === 'scanner'
+            ? 'Сканер не найден'
+            : 'Принтер не найден',
+      );
     return device.selected;
   }
 
@@ -226,22 +312,38 @@ class Controller {
     this.requireWork('scanner');
     if (this.state.scanning || this.state.processing) throw new Error('Обработка уже выполняется');
     if (os.freemem() < 384 * 1024 * 1024) throw new Error('Недостаточно свободной памяти');
-    await this.refresh();
-    if (!this.session) {
-      this.session = path.join(this.root, 'sessions', randomUUID());
-      await fs.mkdir(path.join(this.session, 'input'), {recursive: true, mode: 0o700});
-      this.settings.sessions ||= {};
-      this.settings.sessions[this.state.selected.id] = this.session;
-      await atomicJson(this.settingsPath, this.settings);
-    }
-    await fs.rm(path.join(this.session, 'input/.cancel'), {force: true});
-    await this.run(['state', this.state.selected.id, path.join(this.session, 'state.json')]);
+    this.stopRequested = false;
     this.state.stopping = false;
     this.state.scanning = true;
     this.emit();
-    await this.log('Начато сканирование', this.state.selected.title);
-    this.scanningTask = this.acquire();
-    return this.state;
+    try {
+      await this.refresh();
+      if (!this.session) {
+        this.session = path.join(this.root, 'sessions', randomUUID());
+        await fs.mkdir(path.join(this.session, 'input'), { recursive: true, mode: 0o700 });
+        this.settings.sessions ||= {};
+        this.settings.sessions[this.state.selected.id] = this.session;
+        await atomicJson(this.settingsPath, this.settings);
+      }
+      await fs.rm(path.join(this.session, 'input/.cancel'), { force: true });
+      await this.run(['state', this.state.selected.id, path.join(this.session, 'state.json')]);
+      if (this.stopRequested) {
+        this.state.scanning = false;
+        this.state.stopping = false;
+        await this.log('Сканирование отменено до запуска');
+        return this.state;
+      }
+      this.state.stopping = false;
+      this.state.scanning = true;
+      this.emit();
+      await this.log('Начато сканирование', this.state.selected.title);
+      this.scanningTask = this.acquire();
+      return this.state;
+    } catch (error) {
+      this.state.scanning = false;
+      this.emit();
+      throw error;
+    }
   }
 
   async acquire() {
@@ -253,14 +355,25 @@ class Controller {
       if (processing) return;
       processing = true;
       try {
-        const files = (await fs.readdir(path.join(session, 'input'))).filter(f => f.endsWith('.png'));
+        const files = (await fs.readdir(path.join(session, 'input'))).filter((f) =>
+          f.endsWith('.png'),
+        );
         const signature = files.join(',');
         if (!files.length || (!final && signature === latest)) return;
         latest = signature;
-        await this.run([final ? 'process' : 'process-live', path.join(session, 'input'), output, this.state.selected.id, path.join(session, 'state.json')]);
+        await this.run([
+          final ? 'process' : 'process-live',
+          path.join(session, 'input'),
+          output,
+          this.state.selected.id,
+          path.join(session, 'state.json'),
+        ]);
         await this.loadScan();
-      } catch (error) { await this.log('Ошибка обработки скана', error.message); }
-      finally { processing = false; }
+      } catch (error) {
+        await this.log('Ошибка обработки скана', error.message);
+      } finally {
+        processing = false;
+      }
     };
     const timer = setInterval(() => update(), 1200);
     const memoryTimer = setInterval(async () => {
@@ -268,24 +381,31 @@ class Controller {
     }, 1500);
     try {
       await this.run(['scan', path.join(session, 'input'), '10000']);
-    } catch (error) { await this.log('Сканирование остановлено', error.message); }
-    finally {
-      clearInterval(timer); clearInterval(memoryTimer);
+    } catch (error) {
+      await this.log('Сканирование остановлено', error.message);
+    } finally {
+      clearInterval(timer);
+      clearInterval(memoryTimer);
       this.state.scanning = false;
       this.state.stopping = false;
       this.state.processing = true;
       this.emit();
-      while (processing) await new Promise(resolve => setTimeout(resolve, 100));
+      while (processing) await new Promise((resolve) => setTimeout(resolve, 100));
       await update(true);
       this.state.processing = false;
-      await this.log('Сканирование завершено', `Бланков: ${this.state.scan.pages.length}. Спорных: ${this.state.scan.disputes}`);
+      await this.log(
+        'Сканирование завершено',
+        `Бланков: ${this.state.scan.pages.length}. Спорных: ${this.state.scan.disputes}`,
+      );
       this.emit();
     }
   }
 
   async stopScan() {
-    if (this.session && this.state.scanning) {
-      await fs.writeFile(path.join(this.session, 'input/.cancel'), '', {mode: 0o600});
+    if (this.state.scanning) {
+      this.stopRequested = true;
+      if (this.session)
+        await fs.writeFile(path.join(this.session, 'input/.cancel'), '', { mode: 0o600 });
       this.state.stopping = true;
       this.emit();
     }
@@ -293,29 +413,46 @@ class Controller {
   }
 
   async reset() {
-    if (this.state.scanning || this.state.processing) throw new Error('Дождитесь остановки сканирования');
+    if (this.state.scanning || this.state.processing)
+      throw new Error('Дождитесь остановки сканирования');
     if (!this.session) return this.state;
-    if (await readJson(path.join(this.session, 'output/attempt.json'), null)) throw new Error('Результат отправки требует проверки. Исходники сохранены');
-    await fs.rm(this.session, {recursive: true, force: true});
+    if (await readJson(path.join(this.session, 'output/attempt.json'), null))
+      throw new Error('Результат отправки требует проверки. Исходники сохранены');
+    await fs.rm(this.session, { recursive: true, force: true });
     delete this.settings.sessions[this.state.selected.id];
     await atomicJson(this.settingsPath, this.settings);
     this.session = null;
     this.images.clear();
-    this.state.scan = {pages: [], disputes: 0, ready: false};
+    this.state.scan = { pages: [], disputes: 0, ready: false };
     await this.log('Очередь сканирования сброшена');
     return this.state;
   }
 
-  async verify({stem, field, index, value, type, code}) {
-    if (this.state.scanning || this.state.processing || !this.images.has(stem)) throw new Error('Дождитесь обработки сканов');
+  async verify({ stem, field, index, value, type, code }) {
+    if (this.state.scanning || this.state.processing || !this.images.has(stem))
+      throw new Error('Дождитесь обработки сканов');
     const output = path.join(this.session, 'output');
     if (field) {
-      if (typeof field !== 'string' || !Number.isInteger(index) || index < 0 || typeof value !== 'string' || value.length > 8) throw new Error('Неверное исправление');
+      if (
+        typeof field !== 'string' ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        typeof value !== 'string' ||
+        value.length > 8
+      )
+        throw new Error('Неверное исправление');
       await this.run(['correct', output, stem, field, index, value]);
     } else {
-      if (!/^[a-z0-9]{5}$/.test(type) || !/^\d{13}$/.test(code)) throw new Error('Укажите тип и 13-значный номер');
+      if (!/^[a-z0-9]{5}$/.test(type) || !/^\d{13}$/.test(code))
+        throw new Error('Укажите тип и 13-значный номер');
       await this.run(['identify', output, stem, type, code]);
-      await this.run(['process', path.join(this.session, 'input'), output, this.state.selected.id, path.join(this.session, 'state.json')]);
+      await this.run([
+        'process',
+        path.join(this.session, 'input'),
+        output,
+        this.state.selected.id,
+        path.join(this.session, 'state.json'),
+      ]);
     }
     await this.loadScan();
     await this.log('Подтверждён спорный бланк', `${stem}: ${field || code}`);
@@ -323,8 +460,15 @@ class Controller {
   }
 
   async submit() {
-    if (this.state.scanning || this.state.processing || !this.state.scan.ready || this.state.scan.disputes) throw new Error('Сначала обработайте спорные бланки');
-    this.state.processing = true; this.emit();
+    if (
+      this.state.scanning ||
+      this.state.processing ||
+      !this.state.scan.ready ||
+      this.state.scan.disputes
+    )
+      throw new Error('Сначала обработайте спорные бланки');
+    this.state.processing = true;
+    this.emit();
     try {
       const result = await this.run(['submit', path.join(this.session, 'output')]);
       await this.log('Отправка материалов', JSON.stringify(result));
@@ -334,22 +478,33 @@ class Controller {
         await atomicJson(this.settingsPath, this.settings);
         this.session = null;
         this.images.clear();
-        this.state.scan = {pages: [], disputes: 0, ready: false};
+        this.state.scan = { pages: [], disputes: 0, ready: false };
       } else {
         const manifest = await readJson(path.join(this.session, 'output/session.json'), {});
-        if (manifest.status !== 'committed' && result.status !== 'committed' && result.status !== 'cleaned') this.state.scan.notice = 'Ответ сервера сохранён. Проверьте журнал отправки';
+        if (
+          manifest.status !== 'committed' &&
+          result.status !== 'committed' &&
+          result.status !== 'cleaned'
+        )
+          this.state.scan.notice = 'Ответ сервера сохранён. Проверьте журнал отправки';
       }
       return this.state;
-    } finally { this.state.processing = false; this.emit(); }
+    } finally {
+      this.state.processing = false;
+      this.emit();
+    }
   }
 
-  async print({group, extra, download = false}) {
+  async print({ group, extra, download = false }) {
     const printer = this.requireWork('printer');
+    const selected = { ...this.state.selected };
     if (this.state.printing) throw new Error('Дождитесь завершения печати');
-    if (extra !== undefined && (!Number.isInteger(extra) || extra < 1 || extra > 200)) throw new Error('Допустимо от 1 до 200 бланков');
-    if (extra === undefined && !this.state.groups.some(g => g.id === group)) throw new Error('Группа не найдена');
+    if (extra !== undefined && (!Number.isInteger(extra) || extra < 1 || extra > 200))
+      throw new Error('Допустимо от 1 до 200 бланков');
+    if (extra === undefined && !this.state.groups.some((g) => g.id === group))
+      throw new Error('Группа не найдена');
     const key = extra === undefined ? String(group) : 'extra';
-    this.state.printing = {key, download, phase: 'preparing'};
+    this.state.printing = { key, download, phase: 'preparing' };
     this.printAbort = new AbortController();
     this.emit();
     const file = path.join(this.root, `print-${randomUUID()}.pdf`);
@@ -358,70 +513,105 @@ class Controller {
       if (extra !== undefined) {
         if (!this.templates) this.templates = await this.request('/works/station/templates');
         let pending = this.settings.pendingExtra;
-        if (pending && (pending.work !== this.state.selected.id || pending.count !== extra)) throw new Error(`Повторите выдачу ${pending.count} дополнительных бланков в прежней работе: результат предыдущего запроса ещё не подтверждён`);
+        if (pending && (pending.work !== selected.id || pending.count !== extra))
+          throw new Error(
+            `Повторите выдачу ${pending.count} дополнительных бланков в прежней работе: результат предыдущего запроса ещё не подтверждён`,
+          );
         if (!pending) {
-          pending = {work: this.state.selected.id, count: extra, request_id: randomUUID()};
+          pending = { work: selected.id, count: extra, request_id: randomUUID() };
           this.settings.pendingExtra = pending;
           await atomicJson(this.settingsPath, this.settings);
           await this.log('Запрошены дополнительные номера', JSON.stringify(pending));
         }
-        const issuance = pending.issuance || await this.request(`/works/${this.state.selected.id}/station/extra-numbers`, {method: 'POST', body: {count: extra, request_id: pending.request_id}, signal: this.printAbort.signal});
+        const issuance =
+          pending.issuance ||
+          (await this.request(`/works/${selected.id}/station/extra-numbers`, {
+            method: 'POST',
+            body: { count: extra, request_id: pending.request_id },
+            signal: this.printAbort.signal,
+          }));
         pending.issuance = issuance;
         await atomicJson(this.settingsPath, this.settings);
         await this.log('Выданы номера дополнительных бланков', JSON.stringify(issuance));
-        pdf = await this.compose({templates: this.templates, issuance, work: this.state.selected.id});
+        pdf = await this.compose({ templates: this.templates, issuance, work: selected.id });
       } else {
         if (!this.templates) this.templates = await this.request('/works/station/templates');
-        const plan = await this.request(`/works/${this.state.selected.id}/station/materials/${group}/plan`, {signal: this.printAbort.signal});
-        if (plan.template_version !== this.templates.version) this.templates = await this.request('/works/station/templates');
-        if (plan.template_version !== this.templates.version) throw new Error('Версия шаблонов изменилась. Повторите получение комплекта');
-        pdf = await this.compose({templates: this.templates, plan, work: this.state.selected.id});
+        const plan = await this.request(`/works/${selected.id}/station/materials/${group}/plan`, {
+          signal: this.printAbort.signal,
+        });
+        if (plan.template_version !== this.templates.version)
+          this.templates = await this.request('/works/station/templates');
+        if (plan.template_version !== this.templates.version)
+          throw new Error('Версия шаблонов изменилась. Повторите получение комплекта');
+        pdf = await this.compose({ templates: this.templates, plan, work: selected.id });
       }
       if (this.printAbort.signal.aborted) throw new Error('Печать отменена');
-      await fs.writeFile(file, pdf, {mode: 0o600});
-      if (extra !== undefined) {delete this.settings.pendingExtra; await atomicJson(this.settingsPath, this.settings);}
+      await fs.writeFile(file, pdf, { mode: 0o600 });
+      if (extra !== undefined) {
+        delete this.settings.pendingExtra;
+        await atomicJson(this.settingsPath, this.settings);
+      }
       if (download) {
-        await fs.mkdir(this.downloads, {recursive: true});
+        await fs.mkdir(this.downloads, { recursive: true });
         const destination = path.join(this.downloads, `Бланки-${key}-${Date.now()}.pdf`);
         await fs.copyFile(file, destination, fs.constants.COPYFILE_EXCL);
         await this.log('PDF сохранён в Загрузки', destination);
       } else {
         const job = await this.run(['print', printer, file]);
-        if (this.printAbort.signal.aborted) {await this.run(['cancel-print', printer, job.job]); throw new Error('Печать отменена');}
-        this.state.printing = {...this.state.printing, phase: 'printing', job: job.job, printer};
+        if (this.printAbort.signal.aborted) {
+          await this.run(['cancel-print', printer, job.job]);
+          throw new Error('Печать отменена');
+        }
+        await this.log(
+          'Задание печати отправлено',
+          JSON.stringify({ job: job.job, printer, work: selected.id, packet: key }),
+        );
+        this.state.printing = { ...this.state.printing, phase: 'printing', job: job.job, printer };
         this.emit();
         let done = false;
         for (let attempt = 0; attempt < 7200; attempt++) {
           const jobs = await this.run(['print-jobs', printer]);
-          const current = jobs.find(j => j.id === job.job);
-          if (current?.state === 9) {done = true; break;}
+          const current = jobs.find((j) => j.id === job.job);
+          if (current?.state === 9) {
+            done = true;
+            break;
+          }
           if (current?.state === 7) throw new Error('Печать отменена');
           if (current?.state === 8) throw new Error('Принтер прервал задание');
-          if (!current) throw new Error('Принтер не подтвердил завершение. Проверьте очередь печати');
-          await new Promise(resolve => setTimeout(resolve, 1000));
+          if (!current)
+            throw new Error('Принтер не подтвердил завершение. Проверьте очередь печати');
+          await new Promise((resolve) => setTimeout(resolve, 1000));
         }
         if (!done) throw new Error('Истекло время ожидания принтера');
-        await this.log('Печать завершена', `${this.state.selected.title}, комплект ${key}`);
+        await this.log('Печать завершена', `${selected.title}, комплект ${key}`);
       }
       if (extra === undefined) {
-        await this.request(`/works/${this.state.selected.id}/station/materials/${group}/printed`, {method: 'POST', body: {action: download ? 'download' : 'print'}});
-        const row = this.state.groups.find(g => g.id === group);
-        row.last_printed_at = new Date().toISOString();
+        await this.request(`/works/${selected.id}/station/materials/${group}/printed`, {
+          method: 'POST',
+          body: { action: download ? 'download' : 'print' },
+        });
+        const row = this.state.groups.find((g) => g.id === group);
+        if (row) row.last_printed_at = new Date().toISOString();
       }
-      return {message: download ? 'PDF сохранён в папку «Загрузки»' : 'Печать завершена'};
+      return { message: download ? 'PDF сохранён в папку «Загрузки»' : 'Печать завершена' };
     } finally {
-      await fs.rm(file, {force: true});
-      this.state.printing = null; this.printAbort = null; this.emit();
+      await fs.rm(file, { force: true });
+      this.state.printing = null;
+      this.printAbort = null;
+      this.emit();
     }
   }
 
   compose(data) {
     return new Promise((resolve, reject) => {
-      const worker = new Worker(path.join(__dirname, 'pdf-worker.cjs'), {workerData: data});
+      const worker = new Worker(path.join(__dirname, 'pdf-worker.cjs'), { workerData: data });
       this.pdfWorker = worker;
-      worker.once('message', data => resolve(Buffer.from(data)));
+      worker.once('message', (data) => resolve(Buffer.from(data)));
       worker.once('error', reject);
-      worker.once('exit', code => {this.pdfWorker = null; if (code !== 0) reject(new Error('Формирование PDF остановлено'));});
+      worker.once('exit', (code) => {
+        this.pdfWorker = null;
+        if (code !== 0) reject(new Error('Формирование PDF остановлено'));
+      });
     });
   }
 
@@ -434,23 +624,41 @@ class Controller {
     return this.state;
   }
 
-  async history() { return this.state.history; }
+  async history() {
+    return this.state.history;
+  }
 
   async exportHistory() {
     const raw = await fs.readFile(path.join(this.root, 'events.jsonl'), 'utf8');
-    const records = raw.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-    const text = records.map(r => `${new Date(r.time).toLocaleString('ru-RU')}  ${r.event}\n${r.details}`).join('\n\n');
+    const records = raw
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        try {
+          return JSON.parse(line);
+        } catch {
+          return { event: 'Повреждённая запись журнала', time: null, details: line };
+        }
+      });
+    const text = records
+      .map(
+        (r) =>
+          `${r.time ? new Date(r.time).toLocaleString('ru-RU') : 'Время не определено'}  ${r.event}\n${r.details}`,
+      )
+      .join('\n\n');
     const destination = path.join(this.downloads, `DE-Станция-журнал-${Date.now()}.txt`);
-    await fs.mkdir(this.downloads, {recursive: true});
-    await fs.writeFile(destination, text, {mode: 0o600, flag: 'wx'});
-    return {message: 'Журнал сохранён в папку «Загрузки»'};
+    await fs.mkdir(this.downloads, { recursive: true });
+    await fs.writeFile(destination, text, { mode: 0o600, flag: 'wx' });
+    return { message: 'Журнал сохранён в папку «Загрузки»' };
   }
 
   async close() {
     this.closed = true;
-    clearInterval(this.equipmentTimer); clearInterval(this.deadlineTimer);
+    clearInterval(this.equipmentTimer);
+    clearInterval(this.deadlineTimer);
     await this.stopScan();
   }
 }
 
-module.exports = {Controller};
+module.exports = { Controller };
