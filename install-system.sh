@@ -42,8 +42,10 @@ Exec=/usr/local/libexec/station-processing-shortcut
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 AUTOSTART
+station_uid_min="$(awk '$1 == "UID_MIN" { print $2; exit }' /etc/login.defs)"
+station_uid_min="${station_uid_min:-1000}"
 while IFS=: read -r station_user station_password station_uid station_gid station_gecos station_userdir station_shell; do
-  [[ "$station_uid" -ge 1000 && "$station_uid" -lt 65534 && -d "$station_userdir" ]] || continue
+  [[ "$station_uid" -ge "$station_uid_min" && "$station_uid" -lt 65534 && -d "$station_userdir" ]] || continue
   [[ "$station_shell" != */nologin && "$station_shell" != */false ]] || continue
   runuser -u "$station_user" -- env XDG_RUNTIME_DIR="/run/user/$station_uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$station_uid/bus" /usr/local/libexec/station-processing-shortcut
 done < <(getent passwd)
