@@ -404,7 +404,7 @@ static void scanner_cases(const Path& data) {
     require(journal.at("files").size() == 5,"previous_scans_preserved");
     require(process_session(folder,folder/"waiting",data,Json::object(),"").at("status")=="waiting_for_scanner","no_early_missing");
     const auto live = process_session(folder,folder/"live",data,Json::object(),"",nullptr,true);
-    require(live.contains("session") && std::filesystem::exists(folder/"live"/"session.json"),"streaming_processes_saved_sides");
+    require(live.contains("session") && std::filesystem::exists(folder / "live" / "session.json"),"streaming_processes_saved_sides");
     unsetenv("DE_TEST_JAM_AFTER");
     std::vector<unsigned char> recovered;
     cv::imencode(".png",image,recovered);
