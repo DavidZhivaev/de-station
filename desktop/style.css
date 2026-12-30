@@ -960,3 +960,120 @@ body,
   background: #f3f4f9;
   border-color: #d5d6dc;
 }
+.table-scroll {
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.table-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.table-scroll .table:not(.protocol-table) {
+  table-layout: fixed;
+}
+.table-scroll .table tbody td {
+  height: var(--station-row-height, 60px);
+  padding-top: 8px;
+  padding-bottom: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.table-scroll .trial-table tbody td {
+  height: var(--station-row-height, 56px);
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.table-scroll .devices-table tbody td {
+  height: var(--station-row-height, 48px);
+}
+.works-table th:nth-child(2) {
+  width: 18%;
+}
+.works-table th:nth-child(3) {
+  width: 20%;
+}
+.works-table th:nth-child(4) {
+  width: 12%;
+}
+.works-table th:last-child {
+  width: 170px;
+}
+.print-table th:last-child,
+.trial-table th:last-child {
+  width: 260px;
+}
+.history-table th:last-child {
+  width: 230px;
+}
+.history-event {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.protocol-table th:last-child,
+.protocol-table td:last-child {
+  width: 1%;
+  padding-left: 12px;
+  padding-right: 12px;
+  white-space: nowrap;
+}
+.protocol-table th:nth-child(6),
+.protocol-table .date-cell {
+  white-space: nowrap;
+}
+.protocol-table .row-actions {
+  display: inline-flex;
+}
+.protocol-table .row-actions .trash-button {
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 5px;
+  background: #edf8ff;
+  border-color: #edf8ff;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.protocol-table .row-actions .trash-button:hover {
+  background: #ddecfa;
+  border-color: #ddecfa;
+}
+.trash-button img {
+  width: 28px;
+  height: 28px;
+}
+.scan-code {
+  text-align: center;
+}
+.trial-surface {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  gap: 16px;
+  flex: 1;
+}
+.trial-surface h2 {
+  margin-bottom: 12px;
+}
+.trial-devices {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.trial-devices .table-scroll {
+  min-height: 0;
+  flex: 0 1 auto;
+}
+.devices-table th:nth-child(2) {
+  width: 230px;
+}
+.devices-table th:last-child {
+  width: 140px;
+}
+.no-devices {
+  text-align: center;
+}

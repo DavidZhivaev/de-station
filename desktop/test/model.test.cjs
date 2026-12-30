@@ -192,9 +192,12 @@ test('скачивание тестового комплекта доступн�
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-trial-'));
   try {
     const controller = new Controller(folder, path.join(folder, 'downloads'), () => {});
-    controller.request = async (route) => {
-      assert.equal(route, '/works/station/trials/0');
-      return Buffer.from('%PDF-test');
+    const cached = path.join(folder, 'ready.pdf');
+    await fs.writeFile(cached, Buffer.from('%PDF-test'));
+    controller.state.trials[0].ready = true;
+    controller.trialFiles = new Map([[0, cached]]);
+    controller.request = async () => {
+      throw new Error('Готовый бланк должен браться из локального кеша');
     };
     controller.run = async () => {
       throw new Error('Печать вызываться не должна');
@@ -268,6 +271,88 @@ test('обновление комплектов не сбрасывает оче
     assert.equal(controller.state.scan.pages[0].stem, 'unsent');
     assert.equal(controller.session, '/private/current-session');
     assert.equal(controller.state.history.length, 0);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('апробация собирается один раз и использует кеш после перезапуска', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Controller } = require('../controller.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-cache-'));
+  try {
+    const controller = new Controller(folder, path.join(folder, 'downloads'), () => {});
+    controller.state.authenticated = true;
+    let requests = 0,
+      renders = 0;
+    const catalog = {
+      version: 'a'.repeat(64),
+      items: controller.state.trials.map((row) => ({ ...row })),
+      plans: Array(5).fill({}),
+      templates: {},
+    };
+    controller.request = async () => {
+      requests++;
+      return catalog;
+    };
+    controller.compose = async () => {
+      renders++;
+      return Buffer.from('%PDF-cache\n%%EOF');
+    };
+    await Promise.all([controller.trials(), controller.trials()]);
+    assert.equal(requests, 1);
+    assert.equal(renders, 5);
+    assert.ok(controller.state.trials.every((row) => row.ready));
+    await controller.print({ trial: 0, download: true });
+    await controller.trials();
+    assert.equal(requests, 1);
+    assert.equal(renders, 5);
+    const next = new Controller(folder, folder, () => {});
+    next.state.authenticated = true;
+    next.request = async () => catalog;
+    next.compose = async () => {
+      throw new Error('Кеш не должен перерисовываться');
+    };
+    await next.trials();
+    assert.equal(next.trialFiles.size, 5);
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('устройство сохраняет время подключения и обновляет его после переподключения', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Controller } = require('../controller.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-devices-'));
+  try {
+    const controller = new Controller(folder, folder, () => {});
+    let report = {
+      scanner: {
+        available: [{ id: 'one', name: 'device', model: 'Сканер' }],
+        events: [{ event: 'connected', id: 'one', time: 1700000000 }],
+      },
+    };
+    controller.run = async (args) =>
+      args[0] === 'equipment' ? report : { memory_available: 1000000000 };
+    await controller.pollEquipment();
+    const first = controller.state.devices[0].connected_at;
+    await controller.pollEquipment();
+    assert.equal(controller.state.devices[0].connected_at, first);
+    report = { scanner: { available: [], events: [] } };
+    await controller.pollEquipment();
+    assert.equal(controller.state.devices.length, 0);
+    report = {
+      scanner: {
+        available: [{ id: 'one', name: 'device' }],
+        events: [{ event: 'connected', id: 'one', time: 1700001000 }],
+      },
+    };
+    await controller.pollEquipment();
+    assert.notEqual(controller.state.devices[0].connected_at, first);
   } finally {
     await fs.rm(folder, { recursive: true, force: true });
   }

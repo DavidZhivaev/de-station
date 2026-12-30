@@ -2,6 +2,11 @@
 set -euo pipefail
 station_source="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 station_prefix="${XDG_DATA_HOME:-$HOME/.local/share}/de-station-desktop"
+install_shared() {
+  if [[ "${DE_INSTALL_SYSTEM:-1}" == 1 ]]; then
+    "$station_source/install-system.sh" "$1" "${DE_INSTALLED_CORE:-$HOME/.local/share/de-station/current}" "$HOME/.local/bin/de-station" "$station_source/desktop-shortcut.sh" "$station_source/desktop/station-processing.desktop"
+  fi
+}
 if [[ "${1:-}" == --rollback ]]; then
   [[ -L "$station_prefix/previous" ]] || { printf '%s\n' 'Предыдущая версия интерфейса не найдена'; exit 1; }
   station_current="$(readlink -f "$station_prefix/current")"
@@ -10,6 +15,7 @@ if [[ "${1:-}" == --rollback ]]; then
   mv -Tf "$station_prefix/.current-$$" "$station_prefix/current"
   ln -s "$station_current" "$station_prefix/.previous-$$"
   mv -Tf "$station_prefix/.previous-$$" "$station_prefix/previous"
+  install_shared "$station_previous"
   exit 0
 fi
 station_node="${DE_NODE:-$(command -v node || true)}"
@@ -41,3 +47,4 @@ LAUNCHER
 chmod 755 "$HOME/.local/bin/.de-station-gui-$$"
 mv -f "$HOME/.local/bin/.de-station-gui-$$" "$HOME/.local/bin/de-station-gui"
 printf '%s\n' 'Установлено. Запуск: de-station-gui'
+install_shared "$station_release"

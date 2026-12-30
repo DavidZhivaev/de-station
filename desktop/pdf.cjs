@@ -82,7 +82,9 @@ async function compose({ templates, issuance, work, plan }) {
     const { code, layout: type } = instruction;
     if (!/^\d{13}$/.test(code) || eanCode(code) !== code)
       throw new Error('Неверная контрольная цифра номера');
-    const index = templates.layouts[type];
+    const index = instruction.template ?? templates.layouts[type];
+    if (!Number.isInteger(index) || index < 0 || index >= source.getPageCount())
+      throw new Error('Шаблон не найден');
     const base = await embedded(index);
     const page = output.addPage([base.width, base.height]);
     page.drawPage(base);

@@ -79,6 +79,20 @@ const state = {
     details: '',
   })),
 };
+state.devices = [
+  {
+    id: 'scanner',
+    name: 'Canon imageFORMULA DR-C240',
+    type: 'Сканер',
+    connected_at: '2026-12-30T09:10:00Z',
+  },
+  {
+    id: 'printer',
+    name: 'HP LaserJet Pro M428',
+    type: 'Принтер',
+    connected_at: '2026-12-30T09:12:00Z',
+  },
+];
 state.protocol = {
   work_id: state.selected.id,
   rows: state.groups.map((group, i) => ({
@@ -87,6 +101,7 @@ state.protocol = {
     received: i < 2 ? group.people_count : 0,
     declared: group.people_count,
     blanks: i < 2 ? group.people_count * 2 + 1 : 0,
+    updated_at: i < 2 ? '2026-12-30T07:15:00Z' : null,
     uploader: i < 2 ? 'Иванова Е. А.' : '',
     registration: i < 2 ? group.people_count : 0,
     extra: i < 2 ? group.people_count : 0,
@@ -100,7 +115,12 @@ state.trials = [
   'Анонимный без тестовой части',
   'Неанонимный без тестовой части',
   'Дополнительный бланк решений',
-].map((name, id) => ({ id, name, size: [438118, 471772, 246319, 275887, 204075][id] }));
+].map((name, id) => ({
+  id,
+  name,
+  ready: true,
+  size: [438118, 471772, 246319, 275887, 204075][id],
+}));
 module.exports.call = async (action, data) => {
   if (action === 'works') return { ok: true, result: { items: works, next: null } };
   if (action === 'select')

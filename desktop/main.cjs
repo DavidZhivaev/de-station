@@ -19,6 +19,7 @@ protocol.registerSchemesAsPrivileged([
 if (!app.commandLine.hasSwitch('user-data-dir'))
   app.setPath('userData', path.join(app.getPath('appData'), 'DE Станция'));
 app.setName('Станция обработки');
+if (process.platform === 'linux') app.setDesktopName('station-processing.desktop');
 const preview = process.argv.includes('--preview');
 if (!app.requestSingleInstanceLock()) app.quit();
 let window, controller;

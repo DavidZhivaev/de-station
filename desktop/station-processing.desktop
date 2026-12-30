@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Станция обработки
+Comment=Сканирование и печать экзаменационных материалов
+Exec=/usr/local/bin/station-processing
+Icon=/opt/station-processing/current/desktop/assets/icon.png
+Terminal=false
+StartupNotify=true
+StartupWMClass=station-processing
+Categories=Education;Office;
+X-Station-Processing=true

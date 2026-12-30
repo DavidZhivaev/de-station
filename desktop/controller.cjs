@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { Worker } = require('node:worker_threads');
 const {
   shortName,
@@ -35,7 +35,14 @@ class Controller {
       groups: [],
       history: [],
       protocol: { rows: [] },
-      trials: [],
+      trials: [
+        'Анонимный с тестовой частью',
+        'Неанонимный с тестовой частью',
+        'Анонимный без тестовой части',
+        'Неанонимный без тестовой части',
+        'Дополнительный бланк решений',
+      ].map((name, id) => ({ id, name, ready: false, size: null })),
+      devices: [],
     };
     this.children = new Set();
     this.images = new Map();
@@ -51,7 +58,7 @@ class Controller {
   async log(event, details = '') {
     if (this.state.selected && /^(Сканирование|Отправка материалов)/.test(event))
       details = 'Работа «' + this.state.selected.title + '». ' + details;
-    const record = { event, details, time: new Date().toISOString() };
+    const record = { id: randomUUID(), event, details, time: new Date().toISOString() };
     await fs.appendFile(path.join(this.root, 'events.jsonl'), JSON.stringify(record) + '\n', {
       mode: 0o600,
     });
@@ -123,6 +130,12 @@ class Controller {
     this.state.groups = [];
     this.settings.selected = null;
     this.templates = null;
+    this.trialEpoch = (this.trialEpoch || 0) + 1;
+    this.trialCatalog = null;
+    this.trialsTask = null;
+    this.trialFiles = new Map();
+    this.state.trials = this.state.trials.map((row) => ({ ...row, ready: false }));
+    await fs.rm(path.join(this.root, 'trial-cache'), { recursive: true, force: true });
     await atomicJson(this.settingsPath, this.settings);
     this.emit();
   }
@@ -187,6 +200,8 @@ class Controller {
     this.state.initialized = true;
     this.emit();
     await this.log('Программа запущена');
+    if (this.state.authenticated)
+      this.trials().catch((error) => this.log('Ошибка подготовки апробации', error.message));
     this.pollEquipment();
     this.equipmentTimer = setInterval(() => this.pollEquipment(), 12000);
     this.deadlineTimer = setInterval(async () => {
@@ -203,6 +218,34 @@ class Controller {
     this.polling = true;
     try {
       const equipment = await this.run(['equipment']);
+      this.state.devices = Object.entries(equipment).flatMap(([kind, report]) =>
+        (
+          report.available ||
+          (report.selected ? [{ id: report.selected, name: report.selected }] : [])
+        ).map((device) => {
+          const event = [...(report.events || [])]
+            .reverse()
+            .find((event) => event.id === device.id && event.event === 'connected');
+          const existing = this.state.devices.find((row) => row.id === kind + ':' + device.id);
+          return {
+            id: kind + ':' + device.id,
+            name: device.model?.trim() || device.name || device.id,
+            type: kind === 'printer' ? 'Принтер' : 'Сканер',
+            connected_at: event?.time
+              ? new Date(event.time * 1000).toISOString()
+              : existing?.connected_at ||
+                this.settings.deviceConnections?.[kind + ':' + device.id] ||
+                new Date().toISOString(),
+          };
+        }),
+      );
+      const connections = Object.fromEntries(
+        this.state.devices.map((row) => [row.id, row.connected_at]),
+      );
+      if (JSON.stringify(connections) !== JSON.stringify(this.settings.deviceConnections || {})) {
+        this.settings.deviceConnections = connections;
+        await atomicJson(this.settingsPath, this.settings);
+      }
       if (JSON.stringify(equipment) !== JSON.stringify(this.state.equipment)) {
         this.state.equipment = equipment;
         await this.log('Обновлено оборудование', JSON.stringify(equipment));
@@ -230,6 +273,7 @@ class Controller {
     await atomicJson(this.settingsPath, this.settings);
     await this.log('Выполнен вход', this.state.user);
     this.warmTemplates();
+    this.trials().catch((error) => this.log('Ошибка подготовки апробации', error.message));
     return this.state;
   }
 
@@ -273,7 +317,6 @@ class Controller {
               codes.add(code);
               if (type.startsWith('tit') || type.startsWith('t3')) registration++;
               else if (type === 'blan1' || type === 'blan2') extra++;
-              else if (type !== 'prtcl') materials++;
             }
         }
         return {
@@ -282,7 +325,30 @@ class Controller {
           blanks: Math.max(row.blanks, codes.size),
           registration,
           extra,
-          materials,
+          materials:
+            materials +
+            (this.settings.pendingPrintEvents || [])
+              .filter(
+                (event) =>
+                  event.work === result.work_id &&
+                  event.group === row.id &&
+                  event.body.action === 'print' &&
+                  !row.print_requests?.includes(event.body.request_id),
+              )
+              .reduce((sum, event) => sum + Math.ceil(event.body.pages / 2), 0),
+          updated_at:
+            [
+              row.updated_at,
+              ...receipts
+                .filter((receipt) => receipt.rows.some((item) => item.id === row.id))
+                .map((receipt) => receipt.updated_at),
+              ...(this.settings.pendingPrintEvents || [])
+                .filter((event) => event.work === result.work_id && event.group === row.id)
+                .map((event) => event.updated_at),
+            ]
+              .filter(Boolean)
+              .sort()
+              .at(-1) || null,
           uploader: receipts.some((receipt) => receipt.rows.some((item) => item.id === row.id))
             ? this.state.user || row.uploader
             : row.uploader,
@@ -323,6 +389,7 @@ class Controller {
     if (!receipts.some((receipt) => receipt.id === receiptId))
       receipts.push({
         id: receiptId,
+        updated_at: new Date().toISOString(),
         rows: rows.filter((row) => row.titles.length || Object.keys(row.codes).length),
       });
     await atomicJson(this.settingsPath, this.settings);
@@ -335,6 +402,7 @@ class Controller {
   async protocol() {
     if (!this.state.selected) throw new Error('Не выбрана работа');
     const id = this.state.selected.id;
+    await this.flushPrintEvents();
     const result = await this.request('/works/' + id + '/station/protocol');
     if (this.state.selected?.id !== id) return this.state;
     const receipts = this.settings.protocolReceipts?.[id] || [];
@@ -393,10 +461,94 @@ class Controller {
   }
 
   async trials() {
-    if (!this.trialCatalog) this.trialCatalog = await this.request('/works/station/trials');
-    this.state.trials = this.trialCatalog.items;
-    this.emit();
-    return this.state;
+    if (!this.state.authenticated) throw new Error('Войдите в программу');
+    if (this.trialsTask) return this.trialsTask;
+    if (this.state.trials.every((row) => row.ready) && this.trialFiles?.size === 5)
+      return this.state;
+    const epoch = this.trialEpoch || 0;
+    const task = (async () => {
+      const catalog = this.trialCatalog || (await this.request('/works/station/trials'));
+      if (this.closed || !this.state.authenticated || epoch !== (this.trialEpoch || 0))
+        return this.state;
+      this.trialCatalog = catalog;
+      if (
+        !/^[a-f0-9]{64}$/.test(catalog.version) ||
+        catalog.items.length !== 5 ||
+        catalog.plans.length !== 5
+      )
+        throw new Error('Неверные шаблоны апробации');
+      const auth = await readJson(this.authPath, {});
+      const sessionKey = createHash('sha256')
+        .update(auth.session_expires_at || 'local')
+        .digest('hex')
+        .slice(0, 16);
+      const folder = path.join(this.root, 'trial-cache', catalog.version, sessionKey);
+      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      this.trialFiles ||= new Map();
+      for (const item of catalog.items) {
+        if (!Number.isInteger(item.id) || item.id < 0 || item.id > 4)
+          throw new Error('Неверный тестовый комплект');
+        const file = path.join(folder, item.id + '.pdf');
+        let data = await fs.readFile(file).catch(() => null);
+        if (
+          !data ||
+          data.subarray(0, 5).toString() !== '%PDF-' ||
+          !data.subarray(-128).includes(Buffer.from('%%EOF'))
+        )
+          data = await this.compose(
+            {
+              templates: catalog.templates,
+              plan: catalog.plans[item.id],
+              work: '11111111-1111-4111-8111-111111111111',
+            },
+            false,
+          );
+        if (this.closed || !this.state.authenticated || epoch !== (this.trialEpoch || 0))
+          return this.state;
+        const temporary = file + '.part-' + randomUUID();
+        await fs.writeFile(temporary, data, { mode: 0o600 });
+        await fs.rename(temporary, file);
+        if (this.closed || !this.state.authenticated || epoch !== (this.trialEpoch || 0))
+          return this.state;
+        this.trialFiles.set(item.id, file);
+        this.state.trials[item.id] = { ...item, size: data.length, ready: true };
+        this.emit();
+      }
+      return this.state;
+    })();
+    this.trialsTask = task;
+    try {
+      return await task;
+    } finally {
+      if (this.trialsTask === task) this.trialsTask = null;
+    }
+  }
+
+  async flushPrintEvents() {
+    if (this.flushingPrints) return this.flushingPrints;
+    const task = (async () => {
+      for (const event of [...(this.settings.pendingPrintEvents || [])]) {
+        try {
+          await this.request(
+            '/works/' + event.work + '/station/materials/' + event.group + '/printed',
+            { method: 'POST', body: event.body },
+          );
+          this.settings.pendingPrintEvents = this.settings.pendingPrintEvents.filter(
+            (item) => item.body.request_id !== event.body.request_id,
+          );
+          await atomicJson(this.settingsPath, this.settings);
+        } catch (error) {
+          await this.log('Подтверждение печати ожидает связи', error.message);
+          break;
+        }
+      }
+    })();
+    this.flushingPrints = task;
+    try {
+      return await task;
+    } finally {
+      if (this.flushingPrints === task) this.flushingPrints = null;
+    }
   }
 
   async trialScan() {
@@ -797,12 +949,11 @@ class Controller {
     this.emit();
     const file = path.join(this.root, `print-${randomUUID()}.pdf`);
     try {
-      let pdf;
+      let pdf, printedPages;
       if (trial !== undefined) {
-        pdf = await this.request('/works/station/trials/' + trial, {
-          binary: true,
-          signal: this.printAbort.signal,
-        });
+        if (!this.state.trials[trial]?.ready || !this.trialFiles?.has(trial))
+          throw new Error('Дождитесь подготовки тестовых бланков');
+        pdf = await fs.readFile(this.trialFiles.get(trial));
       } else if (extra !== undefined) {
         if (!this.templates) this.templates = await this.request('/works/station/templates');
         let pending = this.settings.pendingExtra;
@@ -837,6 +988,7 @@ class Controller {
         if (plan.template_version !== this.templates.version)
           throw new Error('Версия шаблонов изменилась. Повторите получение комплекта');
         pdf = await this.compose({ templates: this.templates, plan, work: selected.id });
+        printedPages = plan.pages.length;
       }
       if (this.printAbort.signal.aborted) throw new Error('Печать отменена');
       await fs.writeFile(file, pdf, { mode: 0o600 });
@@ -882,12 +1034,29 @@ class Controller {
         await this.log('Печать завершена', `${selected.title}, комплект ${key}`);
       }
       if (trial === undefined && extra === undefined) {
-        await this.request(`/works/${selected.id}/station/materials/${group}/printed`, {
-          method: 'POST',
-          body: { action: download ? 'download' : 'print' },
+        const updated_at = new Date().toISOString();
+        this.settings.pendingPrintEvents ||= [];
+        this.settings.pendingPrintEvents.push({
+          work: selected.id,
+          group,
+          updated_at,
+          body: {
+            action: download ? 'download' : 'print',
+            pages: printedPages,
+            request_id: randomUUID(),
+          },
         });
-        const row = this.state.groups.find((g) => g.id === group);
-        if (row) row.last_printed_at = new Date().toISOString();
+        await atomicJson(this.settingsPath, this.settings);
+        if (this.serverProtocol?.work_id === selected.id) {
+          this.state.protocol = this.mergeProtocol(this.serverProtocol);
+          this.emit();
+        }
+        await this.flushPrintEvents();
+        const row = this.state.groups.find((row) => row.id === group);
+        if (row) row.last_printed_at = updated_at;
+        await this.protocol().catch((error) =>
+          this.log('Ошибка обновления протокола', error.message),
+        );
       }
       return { message: download ? 'PDF сохранён в папку «Загрузки»' : 'Печать завершена' };
     } finally {
@@ -898,14 +1067,17 @@ class Controller {
     }
   }
 
-  compose(data) {
+  compose(data, tracked = true) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(path.join(__dirname, 'pdf-worker.cjs'), { workerData: data });
-      this.pdfWorker = worker;
+      this.pdfWorkers ||= new Set();
+      this.pdfWorkers.add(worker);
+      if (tracked) this.pdfWorker = worker;
       worker.once('message', (data) => resolve(Buffer.from(data)));
       worker.once('error', reject);
       worker.once('exit', (code) => {
-        this.pdfWorker = null;
+        this.pdfWorkers.delete(worker);
+        if (this.pdfWorker === worker) this.pdfWorker = null;
         if (code !== 0) reject(new Error('Формирование PDF остановлено'));
       });
     });
@@ -954,6 +1126,7 @@ class Controller {
     clearInterval(this.equipmentTimer);
     clearInterval(this.deadlineTimer);
     await this.stopScan();
+    await Promise.allSettled([...(this.pdfWorkers || [])].map((worker) => worker.terminate()));
   }
 }
 

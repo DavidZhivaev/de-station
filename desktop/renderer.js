@@ -45,6 +45,7 @@ const date = (value) =>
         day: '2-digit',
         month: '2-digit',
         year: 'numeric',
+        timeZone: 'Europe/Moscow',
         hour: '2-digit',
         minute: '2-digit',
       })
@@ -91,25 +92,199 @@ let worksLoaded = false,
   worksAt = 0,
   protocolAt = 0,
   protocolLoading = false;
-const freshness = 5000;
+let lastMarkup = '';
+let lastRenderKey = '';
+let layoutObserver;
+let layoutFrame;
+const tableStates = new WeakMap();
 function render() {
-  const preserve = renderedPage === page;
-  const gridScroll = preserve ? document.querySelector('.scan-grid')?.scrollTop || 0 : 0;
-  const tableScroll = preserve ? document.querySelector('.table-scroll')?.scrollTop || 0 : 0;
   if (!state.initialized) return;
+  let data;
+  if (page === 'works') data = [works, nextWorks, loadingWorks, busy];
+  else if (page === 'history')
+    data = [state.history.length, state.history[0]?.time, state.history.at(-1)?.time];
+  else if (page === 'printing') data = state.groups;
+  else if (page === 'protocol')
+    data = [
+      protocolLoading,
+      (state.protocol?.rows || []).map((row) => [
+        row.id,
+        row.label,
+        row.kind,
+        row.received,
+        row.declared,
+        row.blanks,
+        row.uploader,
+        row.updated_at,
+        row.registration,
+        row.extra,
+        row.materials,
+        row.has_protocol,
+      ]),
+    ];
+  else if (page === 'trials') data = [state.trials, state.devices, state.trialScanning];
+  else data = state.scan;
+  const key = JSON.stringify([
+    page,
+    state.authenticated,
+    state.selected?.id,
+    state.scanning,
+    state.processing,
+    Boolean(state.printing),
+    state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024,
+    data,
+  ]);
+  if (key === lastRenderKey) return;
+  lastRenderKey = key;
   if (!state.authenticated) {
-    app.innerHTML = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><h1>Авторизация</h1></div><div class="field"><label for="login-name">Логин</label><input class="form-control" id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input class="form-control" id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Авторизация действует 14 дней</div></form></main>`;
+    const markup = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><h1>Авторизация</h1></div><div class="field"><label for="login-name">Логин</label><input class="form-control" id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input class="form-control" id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Авторизация действует 14 дней</div></form></main>`;
+    if (markup !== lastMarkup) app.innerHTML = markup;
+    lastMarkup = markup;
+    renderedPage = '';
     return;
   }
   if (!state.selected && ['scanning', 'printing', 'protocol'].includes(page)) page = 'works';
-  app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
-
-  const grid = document.querySelector('.scan-grid');
-  const table = document.querySelector('.table-scroll');
-  if (grid) grid.scrollTop = gridScroll;
-  if (table) table.scrollTop = tableScroll;
+  const markup = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
+  if (markup === lastMarkup) return;
+  const preserve = renderedPage === page && app.querySelector('.layout');
+  if (!preserve) {
+    app.innerHTML = markup;
+    layoutObserver?.disconnect();
+    layoutObserver = new ResizeObserver(queueTableLayout);
+    layoutObserver.observe(document.querySelector('.page-body'));
+  } else {
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    for (const selector of ['.sidebar', '.page-header']) {
+      const current = app.querySelector(selector),
+        next = template.content.querySelector(selector);
+      if (current.outerHTML !== next.outerHTML) current.replaceWith(next);
+    }
+    const body = app.querySelector('.page-body'),
+      nextBody = template.content.querySelector('.page-body');
+    const currentTables = [...body.querySelectorAll('.table-scroll')],
+      nextTables = [...nextBody.querySelectorAll('.table-scroll')];
+    if (currentTables.length && currentTables.length === nextTables.length) {
+      currentTables.forEach((container, index) => {
+        const table = container.querySelector('table'),
+          next = nextTables[index].querySelector('table');
+        for (const part of ['thead', 'tbody', 'tfoot']) {
+          const oldPart = table.querySelector(part),
+            newPart = next.querySelector(part);
+          if (
+            part === 'tbody' &&
+            page === 'history' &&
+            oldPart &&
+            newPart &&
+            newPart.rows.length >= oldPart.rows.length &&
+            oldPart.rows.length
+          ) {
+            const added = newPart.rows.length - oldPart.rows.length;
+            const anchor = oldPart.rows[0].dataset.rowKey;
+            if (anchor && newPart.rows[added]?.dataset.rowKey === anchor) {
+              const prefix = document.createDocumentFragment();
+              [...newPart.rows].slice(0, added).forEach((row) => prefix.append(row));
+              oldPart.prepend(prefix);
+              continue;
+            }
+          }
+          if (oldPart?.outerHTML !== newPart?.outerHTML) {
+            if (oldPart && newPart) oldPart.replaceWith(newPart);
+            else if (oldPart) oldPart.remove();
+            else if (newPart) table.append(newPart);
+          }
+        }
+      });
+      for (const selector of ['.pagination', '.trial-scanner']) {
+        const current = body.querySelector(selector),
+          next = nextBody.querySelector(selector);
+        if (current?.outerHTML !== next?.outerHTML) {
+          if (current && next) current.replaceWith(next);
+          else if (current) current.remove();
+          else if (next) body.querySelector('.surface')?.append(next);
+        }
+      }
+    } else if (body.innerHTML !== nextBody.innerHTML) {
+      const top = body.querySelector('.scan-grid')?.scrollTop || 0;
+      body.innerHTML = nextBody.innerHTML;
+      const grid = body.querySelector('.scan-grid');
+      if (grid) grid.scrollTop = top;
+    }
+  }
   renderedPage = page;
+  lastMarkup = markup;
+  queueTableLayout();
 }
+function queueTableLayout() {
+  cancelAnimationFrame(layoutFrame);
+  layoutFrame = requestAnimationFrame(fitTables);
+}
+function fitTables() {
+  for (const container of document.querySelectorAll('.table-scroll')) {
+    const table = container.querySelector('table'),
+      rows = [...table.tBodies[0].rows];
+    if (!tableStates.has(container)) {
+      const data = { timer: null, lastScroll: 0 };
+      tableStates.set(container, data);
+      container.addEventListener(
+        'scroll',
+        () => {
+          data.lastScroll = performance.now();
+          clearTimeout(data.timer);
+          data.timer = setTimeout(() => {
+            if (!container.isConnected) return;
+            const row = table.tBodies[0]?.rows[0];
+            if (!row) return;
+            const height = row.getBoundingClientRect().height;
+            const target = Math.min(
+              container.scrollHeight - container.clientHeight,
+              Math.max(0, Math.round(container.scrollTop / height) * height),
+            );
+            if (Math.abs(target - container.scrollTop) > 1)
+              container.scrollTo({ top: target, behavior: 'smooth' });
+          }, 220);
+        },
+        { passive: true },
+      );
+    }
+    if (performance.now() - tableStates.get(container).lastScroll < 250) continue;
+    const base = table.classList.contains('devices-table')
+      ? 48
+      : table.classList.contains('trial-table')
+        ? 56
+        : 60;
+    container.style.height = '';
+    container.style.setProperty('--station-row-height', base + 'px');
+    if (
+      !rows.length ||
+      rows[0].querySelector('[colspan]') ||
+      container.scrollHeight <= container.clientHeight + 1
+    )
+      continue;
+    const fixed =
+      (table.tHead?.getBoundingClientRect().height || 0) +
+      (table.tFoot?.getBoundingClientRect().height || 0);
+    const available = container.clientHeight - fixed;
+    if (available < base) continue;
+    let visible = Math.max(1, Math.round(available / base)),
+      height = available / visible;
+    if (
+      height <
+        (table.classList.contains('devices-table')
+          ? 44
+          : table.classList.contains('trial-table')
+            ? 53
+            : 57) ||
+      height > base + 4
+    ) {
+      visible = Math.max(1, Math.floor(available / base));
+      height = base;
+      container.style.height = fixed + visible * height + 2 + 'px';
+    }
+    container.style.setProperty('--station-row-height', height + 'px');
+  }
+}
+
 function pageHeader() {
   let title = 'Выбор работы',
     actions = '';
@@ -122,21 +297,10 @@ function pageHeader() {
     title = 'Печать бланков';
     actions = button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
   }
-  if (page === 'works' && worksLoaded)
-    actions = button(
-      'Обновить',
-      'refresh-works',
-      '',
-      loadingWorks || Date.now() - worksAt < freshness,
-    );
+  if (page === 'works') actions = button('Обновить', 'refresh-works');
   if (page === 'protocol') {
     title = 'Протокол проведения работы';
-    actions = button(
-      'Обновить',
-      'refresh-protocol',
-      '',
-      protocolLoading || Date.now() - protocolAt < freshness,
-    );
+    actions = button('Обновить', 'refresh-protocol');
   }
   if (page === 'trials') title = 'Апробация оборудования';
   if (state.printing && ['printing', 'trials'].includes(page))
@@ -167,9 +331,6 @@ async function loadProtocol() {
   try {
     await call('protocol');
     protocolAt = Date.now();
-    setTimeout(() => {
-      if (page === 'protocol') render();
-    }, freshness);
   } finally {
     protocolLoading = false;
     render();
@@ -190,7 +351,7 @@ function protocolContent() {
   return (
     '<section class="surface"><div class="table-scroll"><table class="table protocol-table"><thead class="bg-table-head"><tr><th>' +
     (rows.some((row) => row.kind === 'room') ? 'Аудитория' : 'Класс') +
-    '</th><th>Получено</th><th>Заявлено</th><th>Бланков</th><th>Загрузивший</th><th>Рег</th><th>Доп</th><th>Мат</th><th></th></tr></thead><tbody>' +
+    '</th><th>Получено</th><th>Заявлено</th><th>Бланков</th><th>Загрузивший</th><th title="Москва, UTC+3">Обновлено</th><th>Рег</th><th>Доп</th><th>Мат</th><th></th></tr></thead><tbody>' +
     (rows
       .map(
         (row) =>
@@ -204,6 +365,8 @@ function protocolContent() {
           row.blanks +
           '</td><td>' +
           esc(row.uploader || 'Нет загрузок') +
+          '</td><td class="date-cell">' +
+          esc(row.updated_at ? date(row.updated_at) : 'Нет данных') +
           '</td><td>' +
           row.registration +
           '</td><td>' +
@@ -213,16 +376,16 @@ function protocolContent() {
           '</td><td><div class="row-actions">' +
           button('Протокол', 'protocol-file', '', !row.has_protocol, 'data-id="' + row.id + '"') +
           button(
-            'Удалить',
+            '<img src="assets/trash.svg" alt="">',
             'clear-group',
-            'red',
+            'trash-button',
             !row.blanks || state.scanning || state.processing,
             'aria-label="Удалить бланки группы ' + esc(row.label) + '" data-id="' + row.id + '"',
           ) +
           '</div></td></tr>',
       )
       .join('') ||
-      '<tr><td colspan="9" class="loading-row">' +
+      '<tr><td colspan="10" class="loading-row">' +
         (protocolLoading ? 'Загрузка протокола...' : 'Нет групп в работе') +
         '</td></tr>') +
     '</tbody><tfoot><tr><td>Итого</td><td>' +
@@ -231,7 +394,7 @@ function protocolContent() {
     sums.declared +
     '</td><td>' +
     sums.blanks +
-    '</td><td></td><td>' +
+    '</td><td></td><td></td><td>' +
     sums.registration +
     '</td><td>' +
     sums.extra +
@@ -249,35 +412,52 @@ function trialsContent() {
           '<tr><td>' +
           esc(row.name) +
           '</td><td>' +
-          (row.size / 1024 < 1024
-            ? (row.size / 1024).toFixed(0) + ' КБ'
-            : (row.size / 1048576).toFixed(1) + ' МБ') +
+          (!row.ready
+            ? 'Подготовка...'
+            : row.size / 1024 < 1024
+              ? (row.size / 1024).toFixed(0) + ' КБ'
+              : (row.size / 1048576).toFixed(1) + ' МБ') +
           '</td><td class="actions-cell"><div class="row-actions">' +
           button(
             'Скачать',
             'trial-download',
             'white',
-            Boolean(state.printing) || state.processing,
+            Boolean(state.printing) || state.processing || !row.ready,
             'data-id="' + row.id + '"',
           ) +
           button(
             'Печать',
             'trial-print',
             '',
-            Boolean(state.printing) || state.processing,
+            Boolean(state.printing) || state.processing || !row.ready,
             'data-id="' + row.id + '"',
           ) +
           '</div></td></tr>',
       )
       .join('') +
-    '</tbody></table></div></section><section class="trial-scanner"><div><h2>Апробация сканирования</h2><p>Для проверки сканера выполните тестовую печать (подойдёт и любой другой бланк), далее положите его в сканер, выполните сканирование. Далее станция автоматически проверит корректность центровки и распознавания.</p></div>' +
+    '</tbody></table></div></section><section class="trial-scan-section"><h2>Апробация сканирования</h2><div class="trial-scanner"><div><p>Для проверки сканера выполните тестовую печать (подойдёт и любой другой бланк), далее положите его в сканер, выполните сканирование. Далее станция автоматически проверит корректность центровки и распознавания.</p></div>' +
     button(
       'Сканировать',
       'trial-scan',
       '',
       state.processing || state.scanning || Boolean(state.printing),
     ) +
-    '</section></section>'
+    '</div></section><section class="trial-devices"><h2>Подключенные устройства</h2><div class="table-scroll"><table class="table devices-table"><thead class="bg-table-head"><tr><th>Наименование</th><th>Подключено</th><th>Тип</th></tr></thead><tbody>' +
+    ((state.devices || [])
+      .map(
+        (device) =>
+          '<tr><td title="' +
+          esc(device.name) +
+          '">' +
+          esc(device.name) +
+          '</td><td>' +
+          esc(date(device.connected_at)) +
+          '</td><td>' +
+          esc(device.type) +
+          '</td></tr>',
+      )
+      .join('') || '<tr><td colspan="3" class="no-devices">Нет подключенных устройств</td></tr>') +
+    '</tbody></table></div></section></section>'
   );
 }
 
@@ -285,11 +465,11 @@ function content() {
   if (page === 'protocol') return protocolContent();
   if (page === 'trials') return trialsContent();
   if (page === 'works')
-    return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
+    return `<section class="surface"><div class="table-scroll"><table class="table works-table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name" title="${esc(work.title)}">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
     return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span>${state.scanning ? button('Остановить сканирование', 'stopScan', 'red') : ''}<span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : 'Duplex, 300 DPI'}</span></footer></section>`;
   if (page === 'printing')
-    return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th></th></tr></thead><tbody>${
+    return `<section class="surface"><div class="table-scroll"><table class="table print-table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th></th></tr></thead><tbody>${
       state.groups.length
         ? state.groups
 
@@ -300,12 +480,12 @@ function content() {
         : '<tr><td colspan="4" class="loading-row">В этой работе нет комплектов</td></tr>'
     }</tbody></table></div>${pagination(state.groups.length)}</section>`;
   if (page === 'history')
-    return `<section class="surface"><div class="table-scroll"><table class="table"><thead class="bg-table-head"><tr><th>Событие</th><th>Дата-время</th></tr></thead><tbody>${
+    return `<section class="surface"><div class="table-scroll"><table class="table history-table"><thead class="bg-table-head"><tr><th>Событие</th><th>Дата-время</th></tr></thead><tbody>${
       state.history
 
         .map(
           (event) =>
-            `<tr><td><span class="history-event">${esc(event.event + (event.details ? ': ' + (event.details.length > 240 ? event.details.slice(0, 237) + '...' : event.details) : ''))}</span></td><td class="history-time">${date(event.time)}</td></tr>`,
+            `<tr data-row-key="${esc(event.id || event.time + event.event)}"><td><span class="history-event" title="${esc(event.event + (event.details ? ': ' + event.details : ''))}">${esc(event.event + (event.details ? ': ' + (event.details.length > 240 ? event.details.slice(0, 237) + '...' : event.details) : ''))}</span></td><td class="history-time">${date(event.time)}</td></tr>`,
         )
         .join('') || '<tr><td colspan="2" class="loading-row">Событий пока нет</td></tr>'
     }</tbody></table></div>${pagination(state.history.length)}</section>`;
@@ -442,9 +622,6 @@ async function loadWorks(append = false) {
     const result = await call('works', { offset: workOffset, recent: !append });
     worksLoaded = true;
     worksAt = Date.now();
-    setTimeout(() => {
-      if (page === 'works') render();
-    }, freshness);
     works = append
       ? [...new Map([...works, ...result.items].map((work) => [work.id, work])).values()]
       : result.items;
@@ -487,10 +664,7 @@ async function handle(action, target) {
       await call('trials');
       render();
     }
-    if (page === 'scanning' || page === 'printing') {
-      const reason = unavailable(page === 'scanning' ? 'scanner' : 'printer');
-      if (reason) toast(deviceMessage(page === 'scanning' ? 'scanner' : 'printer'), true);
-    }
+
     return;
   }
   if (action === 'refresh-works') return loadWorks();
