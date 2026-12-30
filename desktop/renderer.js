@@ -85,7 +85,11 @@ function titlebar() {
 function navItem(id, title, symbol, reason = '') {
   return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}>${icon(symbol)}<span>${title}</span>${reason ? '<span class="nav-alert">!</span>' : ''}</button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
 }
+let renderedPage = '';
 function render() {
+  const preserve = renderedPage === page;
+  const gridScroll = preserve ? document.querySelector('.scan-grid')?.scrollTop || 0 : 0;
+  const tableScroll = preserve ? document.querySelector('.table-scroll')?.scrollTop || 0 : 0;
   if (!state.initialized) return;
   if (!state.authenticated) {
     app.innerHTML = `${titlebar()}<main class="login-page"><form class="login-card" id="login"><div class="login-brand"><img src="assets/icon.svg" alt=""><div><h1>DE Станция</h1><small>Работа с экзаменационными бланками</small></div></div><div class="field"><label for="login-name">Логин</label><input id="login-name" name="login" autocomplete="username" required autofocus></div><div class="field"><label for="login-password">Пароль</label><input id="login-password" name="password" type="password" autocomplete="current-password" required></div><div class="error" id="login-error" role="alert"></div>${button('Войти', 'login', '', busy)}<div class="login-note">Учётная запись Digital Examen<br>Авторизация действует 14 дней</div></form></main>`;
@@ -95,6 +99,11 @@ function render() {
   const scanner = state.equipment.scanner,
     printer = state.equipment.printer;
   app.innerHTML = `${titlebar()}<div class="layout"><aside class="sidebar"><div class="brand"><img src="assets/icon.svg" alt=""><div><strong>DE Станция</strong><small>Экзаменационные материалы</small></div></div><div class="nav-label">РАБОЧЕЕ МЕСТО</div><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', unavailable('scanner'))}${navItem('printing', 'Печать', 'print', unavailable('printer'))}${navItem('history', 'История', 'history')}</nav><div class="sidebar-bottom"><div class="equipment"><div class="equipment-title">ОБОРУДОВАНИЕ</div><div class="device" title="${esc(scanner?.selected || '')}">${icon('scan')}<span>${scanner?.selected ? 'Сканер подключён' : scanner ? 'Сканер не найден' : 'Поиск сканера...'}</span><span class="dot ${scanner?.selected ? 'ready' : ''}"></span></div><div class="device" title="${esc(printer?.selected || '')}">${icon('print')}<span>${printer?.selected ? 'Принтер подключён' : printer ? 'Принтер не найден' : 'Поиск принтера...'}</span><span class="dot ${printer?.selected ? 'ready' : ''}"></span></div></div><div class="user"><span class="avatar">${esc((state.user || 'ОП').slice(0, 2).toUpperCase())}</span><div><strong>${esc(state.user || 'Оператор')}</strong><small>Digital Examen</small></div><button data-action="logout" title="Выйти" aria-label="Выйти">${icon('logout')}</button></div></div></aside><main class="main"><div class="topbar"><span class="eyebrow">ТЕКУЩАЯ РАБОТА</span><span class="current-work">${state.selected ? icon('works') + esc(state.selected.title) : 'Не выбрана'}</span>${preview ? '<span class="preview-label">Пример интерфейса</span>' : ''}<span class="clock">${new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
+  const grid = document.querySelector('.scan-grid');
+  const table = document.querySelector('.table-scroll');
+  if (grid) grid.scrollTop = gridScroll;
+  if (table) table.scrollTop = tableScroll;
+  renderedPage = page;
 }
 function pageHeader() {
   let title = 'Выбор работы',

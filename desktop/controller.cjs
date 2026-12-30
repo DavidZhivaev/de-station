@@ -311,7 +311,8 @@ class Controller {
   async scan() {
     this.requireWork('scanner');
     if (this.state.scanning || this.state.processing) throw new Error('Обработка уже выполняется');
-    if (os.freemem() < 384 * 1024 * 1024) throw new Error('Недостаточно свободной памяти');
+    if ((this.state.memoryAvailable ?? os.freemem()) < 384 * 1024 * 1024)
+      throw new Error('Недостаточно свободной памяти');
     this.stopRequested = false;
     this.state.stopping = false;
     this.state.scanning = true;
@@ -376,8 +377,18 @@ class Controller {
       }
     };
     const timer = setInterval(() => update(), 1200);
+    let checkingMemory = false;
     const memoryTimer = setInterval(async () => {
-      if (os.freemem() < 256 * 1024 * 1024) await this.stopScan();
+      if (checkingMemory) return;
+      checkingMemory = true;
+      try {
+        this.state.memoryAvailable = (await this.run(['resources'])).memory_available;
+        if (this.state.memoryAvailable < 256 * 1024 * 1024) await this.stopScan();
+      } catch (error) {
+        await this.log('Ошибка проверки памяти', error.message);
+      } finally {
+        checkingMemory = false;
+      }
     }, 1500);
     try {
       await this.run(['scan', path.join(session, 'input'), '10000']);

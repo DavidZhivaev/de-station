@@ -37,7 +37,7 @@ function scanView(manifest = {}) {
       type: p.identity?.type || '',
       disputed: disputed.has(p.stem),
       problem: p.problem || '',
-      fields: p.fields || {},
+      fields: disputed.has(p.stem) ? p.fields || {} : {},
       image: `station://scan/${p.stem}`,
       original: `station://original/${p.stem}`,
     })),
