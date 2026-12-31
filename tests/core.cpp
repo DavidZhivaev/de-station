@@ -249,6 +249,11 @@ static void code_cases(const Geometry& geometry, const std::string& code) {
     qr.copyTo(moved(cv::Rect(moved.cols-qr.cols-2,moved.rows-qr.rows-2,qr.cols,qr.rows)));
     require(decode_codes(moved,{},geometry).valid(),"qr_outside_header");
     auto other = std::to_string(std::stoull(code) + 1);
+    auto conflicting = image.clone();
+    auto second_qr = barcode(qr_text(other,"blan1"),ZXing::BarcodeFormat::QRCode,315,315);
+    second_qr.copyTo(conflicting(cv::Rect(300,conflicting.rows-700,second_qr.cols,second_qr.rows)));
+    require(quick_codes(conflicting,geometry).conflict,"multiple_qr_conflict_visible");
+    require(decode_codes(conflicting,aligned,geometry).conflict,"multiple_qr_conflict_with_alignment");
     linear = barcode(other, ZXing::BarcodeFormat::Code128, 1000, 120);
     linear.copyTo(image(cv::Rect(600, 90, linear.cols, linear.rows)));
     identity = decode_codes(image, {}, geometry);
@@ -354,6 +359,14 @@ static void linking_cases(const Geometry& geometry, const Json& book, const Json
     require(!link_pages(pages,geometry,book,reserve,{{"work_id",work}}).at("ready"), "duplicate_not_overwritten");
     auto title_only = std::vector<Page>{page(a,"tit3n"),page(a,"blan2")};
     require(link_pages(title_only,geometry,book,reserve,{{"work_id",work}}).at("ready"), "zero_solution_sheets");
+    auto gapped_count = title_only;
+    gapped_count[0].fields["count"] = digits("100");
+    gapped_count[0].fields["count"][1] = empty_field(1)[0];
+    require(link_pages(gapped_count,geometry,book,reserve,{{"work_id",work}}).at("ready"),"gapped_count_not_collapsed_to_ten");
+    auto gapped_page = std::vector<Page>{front,page(a,"blan2"),child,page(b,"blan2")};
+    gapped_page[3].fields["page"] = digits("101");
+    gapped_page[3].fields["page"][1] = empty_field(1)[0];
+    require(link_pages(gapped_page,geometry,book,reserve,{{"work_id",work}}).at("ready"),"gapped_page_not_collapsed_to_eleven");
     auto filled = empty_field(13);
     for (auto& cell : filled) cell.filled = true;
     require(!blank(filled),"filled_not_terminal");
@@ -460,6 +473,25 @@ static void protocol_cases(const Path& data, const Geometry& geometry, const Jso
     protocol.fields["rows.0.attended"] = digits("1"); protocol.fields["rows.0.removed"] = digits("0");
     auto result = protocol_links({protocol},Json::array({{{"title",a},{"blanks",Json::array()}}}));
     require(result.at("complete") && result.at("links").at(a).at("work_number") == 1,"protocol_registration_assignment");
+    auto gapped_number = protocol;
+    gapped_number.fields["rows.0.participant_num"] = digits("101");
+    gapped_number.fields["rows.0.participant_num"][1] = empty_field(1)[0];
+    const auto unresolved_number = protocol_links({gapped_number},Json::array({{{"title",a},{"blanks",Json::array()}}}));
+    require(!unresolved_number.at("complete") && unresolved_number.at("links").empty(),"gapped_participant_number_not_collapsed");
+    auto child_reference = protocol;
+    child_reference.fields["rows.0.registration"] = digits(b);
+    const auto child_link = protocol_links({child_reference},Json::array({{{"title",a},{"blanks",Json::array({b})}}}),{},Json::array({a,b}));
+    require(child_link.at("complete") && child_link.at("links").contains(a),"protocol_solution_reference_keeps_chain_owner");
+    for (double probability : {0.2,0.5,0.6}) {
+        auto uncertain = protocol;
+        auto& reference = uncertain.fields["rows.0.registration"];
+        for (size_t i = 0; i < a.size(); ++i) if (a[i] != b[i])
+            reference[i].probs = {{a.substr(i,1),1-probability},{b.substr(i,1),probability}};
+        const auto missing = protocol_links({uncertain},Json::array({{{"title",a},{"blanks",Json::array()}}}),{},Json::array({a,b}));
+        if (probability < 0.5)
+            require(missing.at("complete") && missing.at("links").contains(a),"protocol_strong_scanned_candidate_preserved");
+        else require(!missing.at("complete") && missing.at("links").empty(),"protocol_missing_candidate_not_replaced_by_scanned");
+    }
     auto typo = protocol;
     typo.fields["rows.0.registration"][0] = digits("9")[0];
     require(!protocol_links({typo},Json::array({{{"title",a},{"blanks",Json::array()}}})).at("complete"),"protocol_wrong_digit");

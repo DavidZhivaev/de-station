@@ -123,8 +123,12 @@ static int evidence(const Field& cells) {
 static std::optional<int> integer(const Field& cells, double confidence = 0.65) {
     const auto text = greedy(cells);
     if (text.empty() || text.size() > 6 || !decimal(text, text.size())) return {};
-    for (const auto& cell : cells)
-        if (!cell.empty && (cell.filled || cell.probability(cell.value()) < confidence)) return {};
+    bool started = false, gap = false;
+    for (const auto& cell : cells) {
+        if (cell.empty && !cell.filled) { gap |= started; continue; }
+        if (gap || cell.filled || cell.probability(cell.value()) < confidence) return {};
+        started = true;
+    }
     return std::stoi(text);
 }
 
@@ -532,15 +536,19 @@ Json protocol_links(const std::vector<Page>& pages, const Json& chains, const st
     for (const auto& [code,actual] : actual_by_protocol)
         if (present_by_protocol[code] != actual) problems.push_back({{"reason","protocol_actual_count_mismatch"},{"code",code}});
     std::vector<std::string> master;
+    std::vector<std::string> missing_codes;
     if (!rows.empty() && !book.empty()) {
         master = book.get<std::vector<std::string>>();
         if (!std::is_sorted(master.begin(),master.end())) std::sort(master.begin(),master.end());
+        for (const auto& code : master) if (!column_by_code.contains(code)) missing_codes.push_back(code);
     }
     std::vector<Json> edits(rows.size());
     std::vector<std::vector<double>> costs(rows.size(), std::vector<double>(titles.size() + rows.size(), 1e6));
     for (size_t r = 0; r < rows.size(); ++r) {
         costs[r][titles.size() + r] = 1.4;
         if (evidence(rows[r].reference) < 9) continue;
+        const auto missing = rank_codes(rows[r].reference,missing_codes,1);
+        if (!missing.empty()) costs[r][titles.size() + r] = std::min(1.4,-missing.front().score+0.15);
         auto& edit = edits[r];
         if (!master.empty()) edit = single_edit(rows[r].reference,master);
         for (const auto& [code, col] : column_by_code) {
