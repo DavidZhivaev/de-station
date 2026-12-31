@@ -447,3 +447,31 @@ test('задание печати сохраняет исходное дейст
     await fs.rm(folder, { recursive: true, force: true });
   }
 });
+
+test('последний выбор работы побеждает и не ждёт протокола', async () => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { Controller } = require('../controller.cjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'station-selection-'));
+  try {
+    const controller = new Controller(root, root, () => {});
+    const ids = ['12345678-1234-4234-8234-123456789abc', '12345678-1234-4234-8234-123456789abd'];
+    const replies = new Map();
+    controller.request = (route) => new Promise((resolve) => replies.set(ids.find((id) => route.includes(id)), resolve));
+    controller.restoreScan = async () => {};
+    controller.protocol = () => new Promise(() => {});
+    const first = controller.select({ work: { id: ids[0] } });
+    const second = controller.select({ work: { id: ids[1] } });
+    replies.get(ids[1])({ id: ids[1], title: 'Вторая', groups: [] });
+    await second;
+    replies.get(ids[0])({ id: ids[0], title: 'Первая', groups: [] });
+    await first;
+    assert.equal(controller.state.selected.id, ids[1]);
+    const third = controller.select({ work: { id: ids[0] } });
+    controller.state.scanning = true;
+    replies.get(ids[0])({ id: ids[0], title: 'Первая', groups: [] });
+    await assert.rejects(third, /завершите текущую задачу/);
+    assert.equal(controller.state.selected.id, ids[1]);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

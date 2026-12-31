@@ -618,6 +618,8 @@ class Controller {
       throw new Error('Сначала завершите текущую задачу');
     await this.selectionChange?.catch(() => {});
     if (this.selection !== selection) return this.state;
+    if (this.state.scanning || this.state.processing || this.state.printing || this.state.printQueue?.length)
+      throw new Error('Сначала завершите текущую задачу');
     this.selectionChange = (async () => {
       this.state.selected = { id: card.id, title: card.title };
       this.settings.selected = this.state.selected;
