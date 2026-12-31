@@ -4,6 +4,7 @@ const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { randomUUID, createHash } = require('node:crypto');
 const { Worker } = require('node:worker_threads');
+const { Vault } = require('./vault.cjs');
 const {
   shortName,
   scanView,
@@ -49,6 +50,7 @@ class Controller {
     this.refreshing = null;
     this.settings = {};
     this.closed = false;
+    this.vault = new Vault(this);
   }
 
   emit() {
@@ -123,6 +125,7 @@ class Controller {
   }
 
   async expire() {
+    await this.vault.reset();
     if (this.state.scanning) await this.stopScan();
     await fs.rm(this.authPath, { force: true });
     this.state.authenticated = false;
@@ -140,13 +143,13 @@ class Controller {
     this.emit();
   }
 
-  async request(route, { method = 'GET', body, binary = false, signal } = {}) {
+  async request(route, { method = 'GET', body, binary = false, signal, headers = {} } = {}) {
     const auth = await this.refresh();
     const response = await fetch(this.base + route, {
       method,
       signal: signal || AbortSignal.timeout(120000),
       redirect: 'error',
-      headers: { Authorization: `Bearer ${auth.access_token}`, 'Content-Type': 'application/json' },
+      headers: { ...headers, Authorization: `Bearer ${auth.access_token}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
@@ -198,6 +201,7 @@ class Controller {
       await this.restoreScan();
     } else await this.expire();
     this.state.initialized = true;
+    await this.vault.start();
     this.emit();
     await this.log('Программа запущена');
     if (this.state.authenticated)
@@ -268,6 +272,7 @@ class Controller {
     await this.run(['login', this.authPath], { DE_LOGIN: login.trim(), DE_PASSWORD: password });
     this.state.authenticated = true;
     this.state.user = shortName(await this.request('/auth/station/me')) || login;
+    await this.vault.context();
     this.settings.user = this.state.user;
     this.state.selected = null;
     this.settings.selected = null;
@@ -287,7 +292,7 @@ class Controller {
   }
 
   async logout() {
-    if (this.state.scanning || this.state.processing || this.state.printing)
+    if (this.state.scanning || this.state.processing || this.state.printing || this.state.printQueue?.length)
       throw new Error('Сначала завершите текущую задачу');
     try {
       await this.run(['logout']);
@@ -604,20 +609,29 @@ class Controller {
 
   async select({ work }) {
     allowedWork(work?.id);
-    if (this.state.scanning || this.state.processing || this.state.printing)
+    if (this.state.scanning || this.state.processing || this.state.printing || this.state.printQueue?.length)
       throw new Error('Сначала завершите текущую задачу');
+    const selection = this.selection = Symbol();
     const card = await this.request(`/works/${work.id}/station/print`);
-    this.state.selected = { id: card.id, title: card.title };
-    this.settings.selected = this.state.selected;
-    this.settings.groups ||= {};
-    this.settings.groups[card.id] = card.groups;
-    await atomicJson(this.settingsPath, this.settings);
-    this.state.groups = card.groups;
-    await this.restoreScan();
-    this.state.protocol = { rows: [] };
-    await this.log('Выбрана работа', card.title);
-    await this.protocol().catch((error) => this.log('Ошибка загрузки протокола', error.message));
-    return this.state;
+    if (this.selection !== selection) return this.state;
+    if (this.state.scanning || this.state.processing || this.state.printing || this.state.printQueue?.length)
+      throw new Error('Сначала завершите текущую задачу');
+    await this.selectionChange?.catch(() => {});
+    if (this.selection !== selection) return this.state;
+    this.selectionChange = (async () => {
+      this.state.selected = { id: card.id, title: card.title };
+      this.settings.selected = this.state.selected;
+      this.settings.groups ||= {};
+      this.settings.groups[card.id] = card.groups;
+      await atomicJson(this.settingsPath, this.settings);
+      this.state.groups = card.groups;
+      await this.restoreScan();
+      this.state.protocol = { rows: [] };
+      await this.log('Выбрана работа', card.title);
+      this.protocol().catch((error) => this.log('Ошибка загрузки протокола', error.message));
+      return this.state;
+    })();
+    return this.selectionChange;
   }
 
   async restoreScan() {
@@ -959,7 +973,30 @@ class Controller {
     }
   }
 
-  async print({ group, extra, trial, download = false }) {
+  async print(data) {
+    const key = data.trial !== undefined ? 'trial-' + data.trial : data.extra === undefined ? String(data.group) : 'extra';
+    const action = data.download ? 'download' : 'print';
+    this.state.printQueue ||= [];
+    if (this.state.printQueue.some((job) => job.key === key && job.action === action))
+      throw new Error('Это задание уже в очереди');
+    const job = { key, action };
+    this.state.printQueue.push(job);
+    this.emit();
+    const previous = this.printTask || Promise.resolve();
+    const task = previous.catch(() => {}).then(() => {
+      if (this.closed) throw new Error('Программа закрывается');
+      return this.printJob(data);
+    });
+    this.printTask = task;
+    try { return await task; }
+    finally {
+      this.state.printQueue = this.state.printQueue.filter((item) => item !== job);
+      if (this.printTask === task) this.printTask = null;
+      this.emit();
+    }
+  }
+
+  async printJob({ group, extra, trial, download = false }) {
     if (trial === undefined && !this.state.selected) throw new Error('Не выбрана работа');
     if (trial !== undefined && (!Number.isInteger(trial) || trial < 0 || trial > 4))
       throw new Error('Тестовый бланк не найден');
@@ -1035,7 +1072,7 @@ class Controller {
         await fs.mkdir(this.downloads, { recursive: true });
         const destination = path.join(
           this.downloads,
-          `${trial === undefined ? 'Бланки-' + key : 'Апробация-' + (trial + 1)}-${Date.now()}.pdf`,
+          `${trial === undefined ? 'Бланки-' + key : 'Апробация-' + (trial + 1)}-${Date.now()}-${randomUUID().slice(0, 8)}.pdf`,
         );
         await fs.copyFile(file, destination, fs.constants.COPYFILE_EXCL);
         await this.log('PDF сохранён в Загрузки', destination);
@@ -1161,11 +1198,16 @@ class Controller {
 
   async close() {
     this.closed = true;
+    this.vault.close();
     clearInterval(this.equipmentTimer);
     clearInterval(this.deadlineTimer);
     await this.stopScan();
     await Promise.allSettled([...(this.pdfWorkers || [])].map((worker) => worker.terminate()));
   }
+}
+
+for (const [action, method] of Object.entries({ vaultRegistry: 'registry', vaultUnlock: 'unlock', vaultCreateToken: 'createToken', vaultManage: 'manage', vaultLock: 'lock', vaultCreateBank: 'createBank', vaultDeleteBank: 'deleteBank' })) {
+  Controller.prototype[action] = function (data) { return this.vault[method](data); };
 }
 
 module.exports = { Controller };

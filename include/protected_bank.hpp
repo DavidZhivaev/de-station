@@ -40,12 +40,19 @@ class Token {
     struct Impl;
     std::unique_ptr<Impl> impl;
 public:
+    static Json provision(const std::filesystem::path& root, const std::string& id, const std::string& user, const std::string& retired = "");
+    static Json activate(const std::filesystem::path& root, const std::string& password, const std::string& user);
     static Json create(const std::filesystem::path& root, const std::string& password, const std::string& user, KeyProvider* provider = nullptr);
     Token(const std::filesystem::path& root, const std::string& password, std::unique_ptr<KeyProvider> provider = {});
+    Token(const std::filesystem::path& root, const Json& sealed, const Bytes& session_key);
+    Json seal_session(const Bytes& session_key);
     ~Token();
     Token(const Token&) = delete;
     Token& operator=(const Token&) = delete;
     Json public_identity() const;
+    Json prove(const Json& challenge);
+    Json sign_action(const Json& payload);
+    void reattach(const std::filesystem::path& mount);
     bool present() const;
     void lock();
     bool unlocked() const;

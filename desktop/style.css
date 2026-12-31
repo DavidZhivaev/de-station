@@ -3149,3 +3149,46 @@ body,
 .station-dialog .modal-footer { padding: 0 28px 20px; }
 .extra-dialog .modal-body { padding: 20px; }
 .extra-dialog .modal-footer { padding: 0 20px 14px; border-top: 0; }
+
+.vault-form {
+  padding: 28px;
+  overflow: auto;
+}
+.vault-form .field {
+  max-width: 640px;
+  margin-bottom: 24px;
+}
+.vault-form .notice {
+  max-width: 720px;
+}
+.banks-table .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tokens-table .token-identifier {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.vault-token-actions {
+  display: flex;
+  gap: 12px;
+  padding: 16px 20px;
+  flex-wrap: wrap;
+}
+.vault-enter {
+  animation: vault-appear 180ms ease-out;
+}
+@keyframes vault-appear {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vault-enter { animation: none; }
+}
+.tokens-table th:nth-child(1) { width: 230px; }
+.tokens-table th:nth-child(3),
+.tokens-table th:nth-child(5) { width: 180px; }
+.tokens-table th:last-child { width: 264px; }
+.tokens-table .row-actions { justify-content: flex-end; }
+.tokens-table .btn { min-width: 100px; width: auto; }

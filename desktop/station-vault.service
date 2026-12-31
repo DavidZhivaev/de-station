@@ -1,0 +1,18 @@
+[Unit]
+Description=Защищённый сеанс токенов станции
+After=dbus.service
+
+[Service]
+Type=simple
+Environment=DE_VAULT_SESSION=%i
+ExecStart=/opt/station-processing/current/core/libexec/station-vault
+LimitMEMLOCK=1073741824
+LimitCORE=0
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/user/%U -/media -/run/media -/mnt
+PrivateTmp=yes
+KeyringMode=private
+Restart=no

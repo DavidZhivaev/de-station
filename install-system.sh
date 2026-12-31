@@ -10,6 +10,15 @@ station_release="$station_prefix/releases/$(date -u +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$station_release/desktop" "$station_release/core" /usr/local/bin /usr/local/libexec /usr/share/applications /etc/xdg/autostart
 cp -a --reflink=auto "$station_gui/." "$station_release/desktop/"
 cp -a --reflink=auto "$station_core/." "$station_release/core/"
+[[ -x "$station_release/core/libexec/station-vault" ]] || { printf '%s\n' 'Не собран защищённый компонент токенов'; exit 2; }
+install -d /etc/systemd/user /etc/systemd/system/user@.service.d
+install -m 644 "$station_gui/station-vault.service" /etc/systemd/user/de-station-vault@.service
+printf '[Service]\nLimitMEMLOCK=1073741824\n' > /etc/systemd/system/user@.service.d/de-station-memory.conf
+systemctl daemon-reload
+while read -r station_manager; do
+  station_pid="$(systemctl show "$station_manager" --property=MainPID --value)"
+  if [[ "$station_pid" -gt 0 ]]; then prlimit --pid "$station_pid" --memlock=1073741824:1073741824; fi
+done < <(systemctl list-units 'user@*.service' --state=running --no-legend --plain | awk '{print $1}')
 ln -s . "$station_release/core/current"
 sed "s|^station_prefix=.*|station_prefix=$station_release/core|" "$3" > "$station_release/core-launcher"
 chmod 755 "$station_release/core-launcher"

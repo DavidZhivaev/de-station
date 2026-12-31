@@ -47,6 +47,15 @@ if ! command -v cmake >/dev/null || ! command -v g++ >/dev/null || ! command -v 
   else printf '%s\n' 'Установите CMake 3.20+, g++ с C++20 и make, затем повторите запуск.' >&2; exit 1;
   fi
 fi
+if [[ ! -f /usr/include/systemd/sd-bus.h ]] || [[ "$(g++ -print-file-name=libargon2.so.1)" == libargon2.so.1 ]]; then
+  if command -v apt-get >/dev/null; then
+    run_root apt-get update
+    run_root apt-get install -y --no-install-recommends libargon2-dev libsystemd-dev
+  elif command -v dnf >/dev/null; then
+    run_root dnf install -y --setopt=install_weak_deps=False libargon2-devel systemd-devel
+  else printf '%s\n' 'Установите библиотеку Argon2 и заголовки systemd, затем повторите запуск.' >&2; exit 1;
+  fi
+fi
 if [[ ! -r /etc/ssl/certs/ca-certificates.crt && ! -r /etc/pki/tls/certs/ca-bundle.crt && ! -r /etc/ssl/ca-bundle.pem ]]; then
   printf '%s\n' 'Устанавливаю системные сертификаты HTTPS.'
   if command -v apt-get >/dev/null; then

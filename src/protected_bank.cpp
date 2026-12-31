@@ -16,6 +16,10 @@
 #include <sstream>
 #include <array>
 #include <algorithm>
+#include <cwctype>
+#include <clocale>
+#include <cstdint>
+extern "C" int argon2id_hash_raw(uint32_t, uint32_t, uint32_t, const void*, size_t, const void*, size_t, void*, size_t);
 
 namespace de::vault {
 namespace {
@@ -61,6 +65,19 @@ Key import_key(const std::string& value, bool secret) {
 Bytes derive(const std::string& password, const Bytes& salt) {
     Bytes key(32); require(salt.size()==32,"Неверная соль токена");
     require(EVP_PBE_scrypt(password.data(),password.size(),salt.data(),salt.size(),262144,8,1,512ULL*1024*1024,key.data(),key.size())==1,"Не удалось открыть токен"); return key;
+}
+Bytes argon(const std::string& password, const Bytes& salt) {
+    require(salt.size()==32,"Неверная соль токена"); Bytes key(32);
+    require(argon2id_hash_raw(3,262144,4,password.data(),password.size(),salt.data(),salt.size(),key.data(),key.size())==0,"Не удалось получить ключ Argon2id"); return key;
+}
+void password_rules(const std::string& password) {
+    require(password.size()<=4096,"Пароль слишком длинный");
+    std::setlocale(LC_CTYPE,"C.UTF-8"); std::mbstate_t state{}; size_t offset=0,count=0; bool letters=false,digits=false; std::wstring folded;
+    while (offset<password.size()) { wchar_t c{}; const auto length=std::mbrtowc(&c,password.data()+offset,password.size()-offset,&state); require(length>0 && length<=password.size()-offset,"Неверная кодировка пароля"); offset+=length; ++count; letters|=std::iswalpha(c)!=0; digits|=std::iswdigit(c)!=0; folded+=std::towlower(c); }
+    require(count>=8 && letters && digits,"Нужно минимум 8 символов, буквы и цифры");
+    const std::vector<std::wstring> common={L"password",L"qwerty",L"пароль",L"йцукен",L"admin",L"welcome",L"letmein",L"abc123",L"asdfgh",L"zxcvbn",L"iloveyou",L"changeme",L"123456",L"1qaz2wsx"};
+    for (const auto& word:common) require(folded.find(word)==std::wstring::npos,"Выберите менее очевидный пароль");
+    std::set<wchar_t> unique(folded.begin(),folded.end()); require(unique.size()>=4,"Выберите менее очевидный пароль");
 }
 Json encrypt(const Bytes& key, const std::string& plain, const std::string& aad) {
     require(key.size()==32 && plain.size()<=64*1024*1024,"Неверный размер защищённого материала");
@@ -147,10 +164,10 @@ bool verify(const Json& identity, const std::string& message, const std::string&
 }
 std::string revision_hash(const Json& revision) { return hash(revision.dump()); }
 struct Token::Impl {
-    std::filesystem::path root; Json card, header, state; Bytes password_key; Key rsa, ed; std::unique_ptr<KeyProvider> provider; struct stat volume{};
+    std::filesystem::path root; std::string snapshot; Json card, header, state; Bytes password_key; Key rsa, ed; std::unique_ptr<KeyProvider> provider; struct stat volume{};
     std::string signature(const std::string& value) { return provider ? provider->sign(value) : sign(ed,value); }
     Bytes open_key(const std::string& value) { return provider ? provider->open_key(value) : unwrap(rsa,value,false); }
-    void save() { auto text=state.dump(); auto encrypted=encrypt(password_key,text,header.dump()); wipe(text); write_json(root/header.at("blob").get<std::string>(),encrypted); }
+    void save() { auto text=state.dump(); auto encrypted=encrypt(password_key,text,header.dump()); wipe(text); write_json(root/header.at("blob").get<std::string>(),encrypted); snapshot=hash(header.dump()+encrypted.dump()); if (header.at("format")==2) write_json(root/"integrity.json",{{"digest",snapshot}}); }
     void trusted(const Json& other) { check_card(other); const auto& id=other.at("identity"); const auto token=id.at("token_id").get<std::string>(); require(token==card.at("identity").at("token_id").get<std::string>() || state.at("trusted").value(token,"")==fingerprint(id),"Ключ сотрудника не подтверждён вне сервера"); }
     Bytes bank_key(const Json& revision) {
         const auto& payload=revision.at("payload"); const auto author=payload.at("author").get<std::string>(); const auto& writer=payload.at("recipients").at(author).at("card");
@@ -179,20 +196,80 @@ Json Token::create(const std::filesystem::path& mount,const std::string& passwor
     auto text=state.dump(); const auto encrypted=encrypt(password_key,text,header.dump()); wipe(text); wipe(state); wipe(password_key);
     write_json(root/header.at("blob").get<std::string>(),encrypted); write_json(root/"token.json",header); return card;
 }
+Json Token::provision(const std::filesystem::path& mount,const std::string& id,const std::string& user,const std::string& retired) {
+    require(id.size()==32 && id.find_first_not_of("0123456789abcdef")==std::string::npos && !user.empty(),"Неверный идентификатор");
+    require(retired.empty() || (retired.size()==32 && retired.find_first_not_of("0123456789abcdef")==std::string::npos && retired!=id),"Неверный отозванный токен");
+    const auto root=mount/".digital-examen-token";
+    if (std::filesystem::exists(root)) {
+        require(!std::filesystem::is_symlink(root) && !retired.empty() && read_json(root/"descriptor.json").at("token_id")==retired,"На носителе уже есть токен");
+        std::filesystem::rename(root,mount/(".digital-examen-token.revoked-"+retired+"-"+hex(random(8))));
+    }
+    require(std::filesystem::create_directory(root),"На носителе уже есть токен");
+    std::error_code permissions_error; std::filesystem::permissions(root,std::filesystem::perms::owner_all,permissions_error);
+    const auto auxiliary=keygen(EVP_PKEY_ED25519);
+    write_json(root/"auxiliary.json",{{"scope","auxiliary-only"},{"private_key",export_key(auxiliary,true)},{"public_key",export_key(auxiliary,false)}});
+    Json descriptor{{"format",2},{"token_id",id},{"user_id",user}}; write_json(root/"descriptor.json",descriptor); return descriptor;
+}
+Json Token::activate(const std::filesystem::path& mount,const std::string& password,const std::string& user) {
+    protect_process(); password_rules(password); const auto root=mount/".digital-examen-token";
+    require(!std::filesystem::is_symlink(root),"Неверный каталог токена"); const auto descriptor=read_json(root/"descriptor.json");
+    require(descriptor.at("format")==2 && descriptor.at("user_id")==user,"Токен принадлежит другому сотруднику");
+    require(!std::filesystem::exists(root/"token.json"),"Повторная активация запрещена");
+    const auto rsa=keygen(EVP_PKEY_RSA), ed=keygen(EVP_PKEY_ED25519);
+    Json identity{{"format",1},{"token_id",descriptor.at("token_id")},{"user_id",user},{"encryption_key",export_key(rsa,false)},{"signing_key",export_key(ed,false)}};
+    Json card{{"identity",identity},{"proof",sign(ed,identity.dump())}}; const auto salt=random(32); auto key=argon(password,salt);
+    Json state{{"rsa",export_key(rsa,true)},{"ed",export_key(ed,true)},{"trusted",Json::object()},{"anchors",Json::object()}};
+    Json header{{"format",2},{"card",card},{"salt",encode(salt)},{"blob",hex(random(24))},{"kdf",{{"name","argon2id"},{"memory_kib",262144},{"passes",3},{"parallelism",4}}}};
+    auto plain=state.dump(); const auto encrypted=encrypt(key,plain,header.dump()); wipe(plain); wipe(state); wipe(key);
+    write_json(root/header.at("blob").get<std::string>(),encrypted); write_json(root/"token.json",header); write_json(root/"integrity.json",{{"digest",hash(header.dump()+encrypted.dump())}}); return card;
+}
+Json Token::prove(const Json& challenge) {
+    require(unlocked() && present(),"Токен заблокирован");
+    const auto& payload=challenge.at("payload"); require(payload.at("operation")=="activate" && payload.at("token_id")==impl->card.at("identity").at("token_id") && payload.at("card_hash")==hash(impl->card.dump()),"Неверная проверка активации");
+    auto secret=impl->open_key(challenge.at("encrypted_secret")); require(secret.size()==32,"Неверная проверка ключа");
+    return {{"card",impl->card},{"proof",impl->signature(payload.dump())},{"secret",encode(secret)}};
+}
+Json Token::sign_action(const Json& payload) {
+    require(unlocked() && present(),"Токен заблокирован");
+    const auto operation=payload.at("operation").get<std::string>();
+    require(operation=="delete" || operation=="unlocked" || operation=="locked" || operation=="connected" || operation=="disconnected","Операция не разрешена");
+    return {{"token_id",impl->card.at("identity").at("token_id")},{"payload",payload},{"signature",impl->signature(payload.dump())}};
+}
+void Token::reattach(const std::filesystem::path& mount) {
+    const auto root=mount/".digital-examen-token"; require(!std::filesystem::is_symlink(root),"Неверный каталог токена");
+    require(hash(read_json(root/"token.json").dump()+read_json(root/impl->header.at("blob").get<std::string>()).dump())==impl->snapshot,"Криптографические данные токена изменились");
+    require(stat(root.c_str(),&impl->volume)==0,"Токен отключён"); impl->root=root;
+}
 Token::Token(const std::filesystem::path& mount,const std::string& password,std::unique_ptr<KeyProvider> provider) : impl(std::make_unique<Impl>()) {
     protect_process();
     impl->root=mount/".digital-examen-token"; require(!std::filesystem::is_symlink(impl->root),"Неверный каталог токена");
     require(stat(impl->root.c_str(),&impl->volume)==0,"Токен недоступен"); impl->header=read_json(impl->root/"token.json");
-    require(impl->header.at("format")==1,"Неизвестный формат токена"); const auto blob=impl->header.at("blob").get<std::string>(); require(blob.size()==48 && blob.find_first_not_of("0123456789abcdef")==std::string::npos,"Неверный файл токена");
-    impl->card=impl->header.at("card"); check_card(impl->card); impl->password_key=derive(password,decode(impl->header.at("salt")));
-    auto plain=decrypt(impl->password_key,read_json(impl->root/blob),impl->header.dump()); impl->state=Json::parse(plain); wipe(plain);
+    require(impl->header.at("format")==1 || impl->header.at("format")==2,"Неизвестный формат токена"); const auto blob=impl->header.at("blob").get<std::string>(); require(blob.size()==48 && blob.find_first_not_of("0123456789abcdef")==std::string::npos,"Неверный файл токена");
+    if (impl->header.at("format")==2) { const auto integrity=read_json(impl->root/"integrity.json"); require(integrity.at("digest")==hash(impl->header.dump()+read_json(impl->root/blob).dump()),"Токен повреждён или изменён. Передайте его ответственному сотруднику"); }
+    impl->card=impl->header.at("card"); check_card(impl->card); if (impl->header.at("format")==2) {
+        require(impl->header.at("kdf")==Json{{"name","argon2id"},{"memory_kib",262144},{"passes",3},{"parallelism",4}},"Неверные параметры Argon2id");
+        impl->password_key=argon(password,decode(impl->header.at("salt")));
+    } else impl->password_key=derive(password,decode(impl->header.at("salt")));
+    const auto encrypted=read_json(impl->root/blob); impl->snapshot=hash(impl->header.dump()+encrypted.dump());
+    auto plain=decrypt(impl->password_key,encrypted,impl->header.dump()); impl->state=Json::parse(plain); wipe(plain);
     if (provider) { require(provider->public_identity()==impl->card && provider->present() && provider->unlocked(),"Аппаратный токен не подтверждён"); impl->provider=std::move(provider); return; }
     impl->rsa=import_key(impl->state.at("rsa"),true); impl->ed=import_key(impl->state.at("ed"),true);
     require(export_key(impl->rsa,false)==impl->card.at("identity").at("encryption_key").get<std::string>() && export_key(impl->ed,false)==impl->card.at("identity").at("signing_key").get<std::string>(),"Ключ токена подменён");
 }
+Token::Token(const std::filesystem::path& mount,const Json& sealed,const Bytes& session_key) : impl(std::make_unique<Impl>()) {
+    protect_process(); auto plain=decrypt(session_key,sealed,"de-station-session-v2"); auto state=Json::parse(plain); wipe(plain);
+    impl->header=state.at("header"); impl->snapshot=state.at("snapshot"); impl->card=impl->header.at("card");
+    impl->password_key=decode(state.at("password_key")); impl->state=state.at("state"); wipe(state);
+    impl->rsa=import_key(impl->state.at("rsa"),true); impl->ed=import_key(impl->state.at("ed"),true); reattach(mount);
+}
+Json Token::seal_session(const Bytes& session_key) {
+    require(unlocked() && present(),"Токен отключён");
+    Json value{{"header",impl->header},{"snapshot",impl->snapshot},{"password_key",encode(impl->password_key)},{"state",impl->state}};
+    auto plain=value.dump(); wipe(value); const auto result=encrypt(session_key,plain,"de-station-session-v2"); wipe(plain); return result;
+}
 Token::~Token() { lock(); }
 Json Token::public_identity() const { return impl->card; }
-bool Token::present() const { struct stat current{}; return (!impl->provider || impl->provider->present()) && stat(impl->root.c_str(),&current)==0 && current.st_dev==impl->volume.st_dev && current.st_ino==impl->volume.st_ino && std::filesystem::exists(impl->root/"token.json"); }
+bool Token::present() const { struct stat current{}; try { if (hash(read_json(impl->root/"token.json").dump()+read_json(impl->root/impl->header.at("blob").get<std::string>()).dump())!=impl->snapshot) return false; } catch (...) { return false; } return (!impl->provider || impl->provider->present()) && stat(impl->root.c_str(),&current)==0 && current.st_dev==impl->volume.st_dev && current.st_ino==impl->volume.st_ino && std::filesystem::exists(impl->root/"token.json"); }
 bool Token::unlocked() const { return impl->provider ? impl->provider->unlocked() : bool(impl->rsa); }
 void Token::lock() { if (impl->provider) impl->provider->lock(); impl->rsa.reset(); impl->ed.reset(); wipe(impl->password_key); wipe(impl->state); }
 void Token::trust(const Json& card,const std::string& verified_fingerprint) { require(unlocked() && present(),"Токен заблокирован"); check_card(card); require(fingerprint(card.at("identity"))==verified_fingerprint,"Отпечаток ключа не совпал"); impl->state["trusted"][card.at("identity").at("token_id").get<std::string>()]=verified_fingerprint; impl->save(); }
@@ -205,10 +282,10 @@ void Token::anchor(const std::string& bank,int version,const std::string& head,c
 }
 Json Token::create_bank(const Json& contents,const std::vector<Json>& editors,const Json& school_recovery) {
     require(contents.is_object() && !contents.contains("_history_keys") && contents.at("name").is_string() && !contents.at("name").get<std::string>().empty() && contents.at("parallel").is_number_integer() && contents.at("parallel").get<int>()>=1 && contents.at("parallel").get<int>()<=11,"Неверное описание банка");
-    require(unlocked() && present(),"Токен заблокирован"); impl->trusted(school_recovery); require(school_recovery.at("identity").at("token_id")!=impl->card.at("identity").at("token_id"),"Нужен отдельный школьный токен восстановления");
+    require(unlocked() && present(),"Токен заблокирован"); if (!school_recovery.is_null()) { impl->trusted(school_recovery); require(school_recovery.at("identity").at("token_id")!=impl->card.at("identity").at("token_id"),"Нужен отдельный школьный токен восстановления"); }
     const auto id=impl->card.at("identity").at("token_id").get<std::string>(); Json recipients=Json::object(); auto key=random(32);
     auto add=[&](const Json& card,const char* role) { impl->trusted(card); recipients[card.at("identity").at("token_id").get<std::string>()]={{"card",card},{"role",role},{"wrapped_key",encode(unwrap(import_key(card.at("identity").at("encryption_key"),false),"",true,key))}}; };
-    add(school_recovery,"recovery"); for (const auto& editor : editors) add(editor,"editor"); add(impl->card,"owner");
+    if (!school_recovery.is_null()) add(school_recovery,"recovery"); for (const auto& editor : editors) add(editor,"editor"); add(impl->card,"owner");
     Json payload{{"format",1},{"bank_id",hex(random(16))},{"version",1},{"epoch",1},{"parents",Json::array()},{"author",id},{"owner",id},{"operation","create"},{"recipients",recipients}};
     const auto revision=impl->seal(payload,contents,key); wipe(key); anchor(payload.at("bank_id"),1,revision_hash(revision),fingerprint(impl->card.at("identity"))); return revision;
 }

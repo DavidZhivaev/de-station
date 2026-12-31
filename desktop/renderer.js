@@ -9,6 +9,11 @@ let state = {
   groups: [],
   history: [],
 };
+const bankDraft = { name: '', subject_id: '', parallel: '', positions: '', token_id: '' };
+const tokenDraft = { drive_id: '', owner_id: '' };
+const vaultBusy = new Set();
+const tokenNotices = new Set();
+let tokenDialog = '';
 let page = 'works',
   works = [],
   nextWorks = null,
@@ -60,7 +65,9 @@ function printButton(text, action, style, disabled, extra) {
   const expectedAction = action.replace(/^trial-/, '');
   return Boolean(state.printing) && state.printing.key === key && activeAction === expectedAction
     ? button('Остановить', 'cancelPrint', 'red', false, extra)
-    : button(text, action, style, disabled, extra);
+    : (state.printQueue || []).some((job) => job.key === key && job.action === expectedAction)
+      ? button('В очереди', action, style, true, extra)
+      : button(text, action, style, disabled, extra);
 }
 async function call(action, data = {}) {
   const response = await window.station.call(action, data);
@@ -94,7 +101,7 @@ function titlebar() {
   return `<div class="titlebar"><img src="assets/icon.svg" alt=""><span>Станция обработки${preview ? ' (пример интерфейса)' : ''}</span><div class="window-actions"><button data-action="minimize" aria-label="Свернуть">${icon('minimize')}</button><button data-action="close" aria-label="Закрыть">${icon('close')}</button></div></div>`;
 }
 function navItem(id, title, symbol, reason = '') {
-  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}><img class="nav-symbol" src="assets/nav/${id}.svg" alt=""><span>${title}</span></button></div>`;
+  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id || (page === 'bank-create' && id === 'banks') || (page === 'token-create' && id === 'tokens') ? 'active' : ''}" ${reason ? 'disabled' : ''}><img class="nav-symbol" src="assets/nav/${id}.svg" alt=""><span>${title}</span></button></div>`;
 }
 let renderedPage = '';
 let worksLoaded = false,
@@ -110,8 +117,10 @@ const tableStates = new WeakMap();
 const refreshing = new Set();
 function render() {
   if (!state.initialized) return;
+  syncTokenDialog();
   let data;
   if (page === 'works') data = [works, nextWorks, loadingWorks, busy];
+  else if (['banks', 'bank-create', 'tokens', 'token-create'].includes(page)) data = [state.vault, [...vaultBusy]];
   else if (page === 'history')
     data = [state.history.length, state.history[0]?.time, state.history.at(-1)?.time];
   else if (page === 'printing') data = state.groups;
@@ -144,6 +153,7 @@ function render() {
     state.equipment.scanner,
     [...refreshing],
     state.printing,
+    state.printQueue,
     state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024,
     data,
   ]);
@@ -157,7 +167,7 @@ function render() {
     return;
   }
   if (!state.selected && ['scanning', 'printing', 'protocol'].includes(page)) page = 'works';
-  const markup = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`.replace(/\s+title="[^"]*"/g, '');
+  const markup = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('banks', 'Задания', 'check')}${state.vault?.operator ? navItem('tokens', 'Токены', 'check') : ''}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`.replace(/\s+title="[^"]*"/g, '');
   if (markup === lastMarkup) return;
   const preserve = renderedPage === page && app.querySelector('.layout');
   if (!preserve) {
@@ -351,7 +361,7 @@ function pageHeader() {
   }
   if (page === 'printing') {
     title = 'Печать бланков';
-    actions = state.printing?.key === 'extra' ? button('Остановить', 'cancelPrint', 'extra-action red') : button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
+    actions = state.printing?.key === 'extra' ? button('Остановить', 'cancelPrint', 'extra-action red') : button('Дополнительные бланки', 'extra', 'extra-action');
   }
   if (page === 'works') actions = button('Обновить', 'refresh-works', '', refreshing.has('refresh-works'));
   if (page === 'protocol') {
@@ -359,6 +369,10 @@ function pageHeader() {
     actions = button('Обновить', 'refresh-protocol', '', refreshing.has('refresh-protocol'));
   }
   if (page === 'trials') title = 'Апробация оборудования';
+  if (page === 'banks') { title = 'Разработка заданий'; actions = button('Создать банк', 'new-bank', '', !availableTokens().length); }
+  if (page === 'bank-create') { title = 'Создание защищенного банка задач'; actions = button('Создать банк', 'create-bank', '', !validBankDraft() || vaultBusy.has('bank')); }
+  if (page === 'tokens') { title = 'Управление токенами'; actions = button('Создать токен', 'new-token'); }
+  if (page === 'token-create') { title = 'Создание токена'; actions = button('Создать токен', 'create-token', '', !validTokenDraft() || vaultBusy.has('token')); }
   if (page === 'history') {
     title = 'Логи событий';
     actions = button('Скачать', 'exportHistory');
@@ -476,14 +490,14 @@ function trialsContent() {
             'Скачать',
             'trial-download',
             'white',
-            Boolean(state.printing) || state.processing || !row.ready,
+            !row.ready,
             'data-id="' + row.id + '"',
           ) +
           printButton(
             'Печать',
             'trial-print',
             '',
-            Boolean(state.printing) || state.processing || !row.ready,
+            !row.ready,
             'data-id="' + row.id + '"',
           ) +
           '</div></td></tr>',
@@ -520,10 +534,11 @@ function scannerName() {
   return scanner?.available?.find((device) => device.name === scanner.selected)?.model || scanner?.selected || 'не подключён';
 }
 function content() {
+  if (['banks', 'bank-create', 'tokens', 'token-create'].includes(page)) return vaultContent();
   if (page === 'protocol') return protocolContent();
   if (page === 'trials') return trialsContent();
   if (page === 'works')
-    return `<section class="surface"><div class="table-scroll"><table class="table works-table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name" title="${esc(work.title)}">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
+    return `<section class="surface"><div class="table-scroll"><table class="table works-table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name" title="${esc(work.title)}">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', state.scanning || state.processing || Boolean(state.printing) || Boolean(state.printQueue?.length), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
     return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article data-stem="${esc(p.stem)}" class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span>Испорченных: ${state.scan.damaged || 0}</span><span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : ''}</span><span class="scanner-name" title="${esc(scannerName())}">Сканер: ${esc(scannerName())}</span></footer></section>`;
   if (page === 'printing')
@@ -532,7 +547,7 @@ function content() {
         ? state.groups
 
             .map((group) => {
-              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td title="${esc(group.printed_by || 'Не печатали')}">${esc(group.printed_by || 'Не печатали')}</td><td>${group.registration ?? 0}</td><td>${group.extra ?? 0}</td><td>${group.materials ?? 0}</td><td>${group.total ?? 0}</td><td class="actions-cell"><div class="row-actions">${printButton('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${printButton('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
+              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td title="${esc(group.printed_by || 'Не печатали')}">${esc(group.printed_by || 'Не печатали')}</td><td>${group.registration ?? 0}</td><td>${group.extra ?? 0}</td><td>${group.materials ?? 0}</td><td>${group.total ?? 0}</td><td class="actions-cell"><div class="row-actions">${printButton('Скачать', 'download', 'white', false, `data-id="${group.id}"`)}${printButton('Печать', 'print', '', group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
             })
             .join('')
         : '<tr><td colspan="9" class="loading-row">В этой работе нет комплектов</td></tr>'
@@ -711,7 +726,9 @@ async function performPrint(data) {
 }
 async function handle(action, target) {
   if (action === 'minimize' || action === 'close') return window.station.window(action);
+  if (action.startsWith('vault-') || ['new-bank', 'new-token', 'create-bank', 'create-token', 'delete-bank', 'confirm-delete-bank', 'manage-token', 'confirm-manage-token', 'lock-token'].includes(action)) return handleVault(action, target);
   if (action === 'dismiss') {
+    if (tokenDialog) return;
     modalRoot.innerHTML = '';
     return;
   }
@@ -719,6 +736,7 @@ async function handle(action, target) {
     page = target.dataset.page;
     tablePage = 0;
     render();
+    if (page === 'tokens') await call('vaultRegistry');
     if (page === 'works' && !worksLoaded) await loadWorks();
     if (page === 'printing') {
       await call('printGroups');
@@ -811,12 +829,11 @@ async function handle(action, target) {
     return;
   }
   if (action === 'select') {
-    busy = true;
-    render();
+    target.disabled = true;
     try {
       await call('select', { work: works.find((w) => w.id === target.dataset.id) });
     } finally {
-      busy = false;
+      target.disabled = false;
       render();
     }
     return;
@@ -944,7 +961,7 @@ document.addEventListener('input', (event) => {
   });
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') modalRoot.innerHTML = '';
+  if (event.key === 'Escape' && !tokenDialog) modalRoot.innerHTML = '';
   if (event.key !== 'Tab' || !modalRoot.firstChild) return;
   const controls = [...modalRoot.querySelectorAll('button:not(:disabled),input,select')];
   const first = controls[0],
@@ -967,6 +984,8 @@ window.station.subscribe((value) => {
     protocolAt = 0;
   }
   state = value;
+  if (page === 'bank-create' && !availableTokens().length) { page = 'banks'; Object.keys(bankDraft).forEach((key) => bankDraft[key] = ''); }
+  if (['tokens', 'token-create'].includes(page) && !state.vault?.operator) page = 'banks';
   render();
 });
 window.showPreview = async (screen) => {
@@ -995,3 +1014,118 @@ call('initialize')
   .catch((error) => {
     app.innerHTML = `${titlebar()}<div class="startup"><h2>Не удалось запустить программу</h2><p>${esc(error.message)}</p></div>`;
   });
+
+function availableTokens() {
+  return (state.vault?.tokens || []).filter((token) => token.unlocked && !token.error);
+}
+function validBankDraft() {
+  const tokens = availableTokens();
+  return bankDraft.name.trim() && bankDraft.subject_id && Number(bankDraft.parallel) >= 1 && Number(bankDraft.parallel) <= 11 && Number.isInteger(Number(bankDraft.positions)) && Number(bankDraft.positions) >= 1 && Number(bankDraft.positions) <= 1000 && (tokens.length === 1 || tokens.some((token) => token.id === bankDraft.token_id));
+}
+function validTokenDraft() {
+  return state.vault?.operator && tokenDraft.owner_id && state.vault.drives.some((drive) => drive.id === tokenDraft.drive_id && !drive.initialized);
+}
+function options(rows, selected, title = 'Выберите') {
+  return '<option value="">' + title + '</option>' + rows.map((row) => '<option value="' + esc(row.id) + '" ' + (String(row.id) === String(selected) ? 'selected' : '') + '>' + esc(row.name) + '</option>').join('');
+}
+function vaultContent() {
+  const vault = state.vault || { tokens: [], banks: [], registry: [], drives: [], employees: [], subjects: [] };
+  if (page === 'bank-create') {
+    const tokens = availableTokens();
+    return `<section class="surface vault-form" id="bank-form"><div class="field"><label for="bank-name">Название банка</label><input id="bank-name" data-draft="name" class="form-control" maxlength="255" value="${esc(bankDraft.name)}" required></div><div class="field"><label for="bank-subject">Предмет</label><select class="form-control" id="bank-subject" data-draft="subject_id" required>${options(vault.subjects, bankDraft.subject_id)}</select></div><div class="field"><label for="bank-parallel">Параллель</label><select class="form-control" id="bank-parallel" data-draft="parallel" required>${options(Array.from({ length: 11 }, (_, i) => ({ id: i + 1, name: (i + 1) + ' класс' })), bankDraft.parallel)}</select></div><div class="field"><label for="bank-positions">Позиций в банке</label><input id="bank-positions" data-draft="positions" class="form-control" type="number" min="1" max="1000" step="1" value="${esc(bankDraft.positions)}" required></div>${tokens.length > 1 ? `<div class="field"><label for="bank-token">Токен</label><select class="form-control" id="bank-token" data-draft="token_id">${options(tokens.map((token) => ({ id: token.id, name: token.id })), bankDraft.token_id)}</select></div>` : ''}<p class="notice">Восстановление доступа пока не реализовано. При потере или повреждении токена доступ к банкам может быть утрачен навсегда.</p></section>`;
+  }
+  if (page === 'token-create') return `<section class="surface vault-form" id="token-form"><div class="field"><label for="token-drive">USB-флешка</label><select class="form-control" id="token-drive" data-token-draft="drive_id">${options(vault.drives.filter((drive) => !drive.initialized), tokenDraft.drive_id)}</select></div><div class="field"><label for="token-owner">Сотрудник</label><select class="form-control" id="token-owner" data-token-draft="owner_id">${options(vault.employees, tokenDraft.owner_id)}</select></div></section>`;
+  if (page === 'tokens') {
+    const statuses = { created: 'Создан', issued: 'Выдан', activated: 'Активирован', revoked: 'Отозван' };
+    return `<section class="surface"><div class="table-scroll"><table class="table tokens-table"><thead class="bg-table-head"><tr><th>Идентификатор</th><th>Владелец</th><th>Создан</th><th>Создал</th><th>Активирован</th><th>Статус</th><th></th></tr></thead><tbody>${vault.registry.map((token) => `<tr><td class="token-identifier">${esc(token.id)}</td><td>${esc(token.owner)}</td><td>${date(token.created_at)}</td><td>${esc(token.creator)}</td><td>${token.activated_at ? date(token.activated_at) : '—'}</td><td>${esc(statuses[token.status] || token.status)}</td><td class="actions-cell"><div class="row-actions">${token.status === 'created' ? button('Выдан', 'manage-token', '', false, `data-id="${esc(token.id)}" data-operation="issued"`) : ''}${token.status !== 'revoked' ? button('Отозвать', 'manage-token', 'red', false, `data-id="${esc(token.id)}" data-operation="revoke"`) : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="loading-row">Токенов пока нет</td></tr>'}</tbody></table></div></section>`;
+  }
+  if (!availableTokens().length) return '<section class="surface scan-surface"><div class="empty"><h2>Токен не подключён</h2></div></section>';
+  const banks = [...new Map(vault.banks.map((bank) => [bank.id, bank])).values()];
+  return `<section class="surface vault-enter"><div class="table-scroll"><table class="table banks-table"><thead class="bg-table-head"><tr><th>Название</th><th>Обновлено</th><th>Предмет</th><th>Параллель</th><th></th></tr></thead><tbody>${banks.map((bank) => `<tr><td class="name">${esc(bank.name)}</td><td>${date(bank.updated_at || bank.created_at)}</td><td>${esc(bank.subject)}</td><td>${esc(bank.parallel)} класс</td><td class="actions-cell">${button('Удалить', 'delete-bank', 'red', false, `data-id="${esc(bank.id)}"`)}</td></tr>`).join('') || '<tr><td colspan="5" class="loading-row">Банков пока нет</td></tr>'}</tbody></table></div><footer class="vault-token-actions">${availableTokens().map((token) => button('Заблокировать токен ' + token.id.slice(0, 8), 'lock-token', 'white', false, `data-id="${esc(token.id)}"`)).join('')}</footer></section>`;
+}
+function syncTokenDialog() {
+  const vault = state.vault;
+  for (const token of vault?.tokens || []) {
+    const key = token.id + ':' + token.error;
+    if (token.error && !tokenNotices.has(key)) { tokenNotices.add(key); toast(token.error, true); }
+  }
+  const pending = vault?.pending;
+  if (!pending) {
+    if (tokenDialog) modalRoot.innerHTML = '';
+    tokenDialog = '';
+    return;
+  }
+  if (tokenDialog === pending && modalRoot.querySelector('.token-dialog')) return;
+  tokenDialog = pending;
+  const token = vault.tokens.find((item) => item.id === pending);
+  const first = token.status !== 'activated';
+  const auth = !state.authenticated;
+  const fields = auth
+    ? '<div class="field"><label for="token-login">Логин сотрудника</label><input class="form-control" id="token-login" autocomplete="username"></div><div class="field"><label for="token-login-password">Пароль сотрудника</label><input class="form-control" id="token-login-password" type="password" autocomplete="current-password"></div>'
+    : `<div class="field"><label for="token-password">${first ? 'Установите пароль токена' : 'Пароль токена'}</label><input class="form-control" id="token-password" type="password" maxlength="1024" autocomplete="${first ? 'new-password' : 'off'}"></div>${first ? '<div class="field"><label for="token-repeat">Повторите пароль</label><input class="form-control" id="token-repeat" type="password" maxlength="1024" autocomplete="new-password"></div><p class="password-rules">Не менее 8 символов, буквы и цифры. Специальные символы необязательны. Используйте длинный пароль или фразу; распространённые пароли не принимаются.</p><p class="notice">При потере токена восстановление доступа к банкам пока невозможно.</p>' : ''}`;
+  modalRoot.innerHTML = `<div class="modal-overlay"><section class="station-dialog modal-content token-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><h2 class="modal-title" id="modal-title">${auth ? 'Авторизация владельца токена' : first ? 'Активация токена' : 'Разблокировка токена'}</h2></header><div class="modal-body">${fields}<div class="error" id="modal-error" role="alert"></div></div><footer class="modal-footer">${button(auth ? 'Войти' : first ? 'Активировать' : 'Разблокировать', auth ? 'vault-login' : 'vault-unlock', '', !auth, `data-id="${esc(pending)}"`)}</footer></section></div>`;
+  setTimeout(() => modalRoot.querySelector('input')?.focus(), 0);
+}
+async function handleVault(action, target) {
+  if (action === 'new-bank') { page = 'bank-create'; Object.keys(bankDraft).forEach((key) => bankDraft[key] = ''); render(); return; }
+  if (action === 'new-token') { page = 'token-create'; tokenDraft.drive_id = ''; tokenDraft.owner_id = ''; render(); return; }
+  if (action === 'vault-login') {
+    target.disabled = true;
+    try {
+      await call('login', { login: document.querySelector('#token-login').value, password: document.querySelector('#token-login-password').value });
+      tokenDialog = ''; render();
+    } catch (error) { document.querySelector('#modal-error').textContent = error.message; target.disabled = false; }
+    return;
+  }
+  if (action === 'vault-unlock') {
+    if (vaultBusy.has('unlock:' + target.dataset.id)) return;
+    vaultBusy.add('unlock:' + target.dataset.id);
+    target.disabled = true;
+    const password = document.querySelector('#token-password').value;
+    const repeat = document.querySelector('#token-repeat')?.value;
+    try { await call('vaultUnlock', { token_id: target.dataset.id, password, repeat }); render(); }
+    catch (error) { const field = document.querySelector('#modal-error'); if (field) field.textContent = error.message; target.disabled = false; }
+    finally { vaultBusy.delete('unlock:' + target.dataset.id); }
+    return;
+  }
+  if (action === 'create-bank' || action === 'create-token') {
+    const key = action === 'create-bank' ? 'bank' : 'token';
+    vaultBusy.add(key); render();
+    try {
+      let result;
+      if (key === 'bank') result = await call('vaultCreateBank', { ...bankDraft, token_id: availableTokens().length === 1 ? availableTokens()[0].id : bankDraft.token_id, subject_id: Number(bankDraft.subject_id), parallel: Number(bankDraft.parallel), positions: Number(bankDraft.positions) });
+      else await call('vaultCreateToken', { drive_id: tokenDraft.drive_id, owner_id: Number(tokenDraft.owner_id) });
+      page = key === 'bank' ? 'banks' : 'tokens';
+      toast(result?.queued ? result.message : key === 'bank' ? 'Банк создан' : 'Токен создан');
+    } finally { vaultBusy.delete(key); render(); }
+    return;
+  }
+  if (action === 'delete-bank') {
+    const bank = state.vault.banks.find((item) => item.id === target.dataset.id);
+    return modal('Удалить банк', '<p>Удалить банк «' + esc(bank.name) + '»?</p>', button('Отмена', 'dismiss', 'white') + button('Удалить', 'confirm-delete-bank', 'red', false, `data-id="${esc(bank.id)}"`));
+  }
+  if (action === 'manage-token') {
+    const operation = target.dataset.operation;
+    return modal(operation === 'revoke' ? 'Отозвать токен' : 'Выдать токен', '<p>' + (operation === 'revoke' ? 'Отозвать токен? Его банки останутся на сервере, работа с ними будет запрещена.' : 'Отметить токен выданным сотруднику?') + '</p>', button('Отмена', 'dismiss', 'white') + button(operation === 'revoke' ? 'Отозвать' : 'Выдан', 'confirm-manage-token', operation === 'revoke' ? 'red' : '', false, `data-id="${esc(target.dataset.id)}" data-operation="${operation}"`));
+  }
+  target.disabled = true;
+  if (action === 'confirm-delete-bank') await call('vaultDeleteBank', { bank_id: target.dataset.id });
+  if (action === 'confirm-manage-token') await call('vaultManage', { token_id: target.dataset.id, operation: target.dataset.operation });
+  if (action === 'lock-token') await call('vaultLock', { token_id: target.dataset.id });
+  if (!tokenDialog) modalRoot.innerHTML = '';
+  render();
+}
+document.addEventListener('input', (event) => {
+  if (event.target.dataset.draft) bankDraft[event.target.dataset.draft] = event.target.value;
+  if (event.target.dataset.tokenDraft) tokenDraft[event.target.dataset.tokenDraft] = event.target.value;
+  const createBank = document.querySelector('[data-action="create-bank"]');
+  if (createBank) createBank.disabled = !validBankDraft() || vaultBusy.has('bank');
+  const createToken = document.querySelector('[data-action="create-token"]');
+  if (createToken) createToken.disabled = !validTokenDraft() || vaultBusy.has('token');
+  const unlock = document.querySelector('[data-action="vault-unlock"]');
+  if (unlock) {
+    const password = document.querySelector('#token-password').value;
+    const repeat = document.querySelector('#token-repeat');
+    unlock.disabled = vaultBusy.has('unlock:' + unlock.dataset.id) || (repeat ? [...password].length < 8 || !/\p{L}/u.test(password) || !/[0-9]/.test(password) || password !== repeat.value : !password);
+  }
+});

@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const actions = new Set([
+  'vaultRegistry', 'vaultUnlock', 'vaultCreateToken', 'vaultManage', 'vaultLock', 'vaultCreateBank', 'vaultDeleteBank',
   'initialize',
   'login',
   'works',

@@ -435,10 +435,13 @@ test('задание печати сохраняет исходное дейст
       assert.equal(controller.state.printing.key, '1');
       assert.equal(controller.state.printing.action, download ? 'download' : 'print');
       assert.equal(controller.state.printing.download, download);
-      await assert.rejects(controller.print({ group: 1, download: !download }), /Дождитесь завершения печати/);
+      await assert.rejects(controller.print({ group: 1, download }), /уже в очереди/);
+      const queued = controller.print({ group: 1, download: !download });
+      assert.equal(controller.state.printQueue.length, 2);
       release();
-      await task;
+      await Promise.all([task, queued]);
       assert.equal(controller.state.printing, null);
+      assert.equal(controller.state.printQueue.length, 0);
     }
   } finally {
     await fs.rm(folder, { recursive: true, force: true });

@@ -8,7 +8,7 @@ jobs:
         with:
           fetch-depth: 2
       - name: Зависимости
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ make
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ make libargon2-dev libsystemd-dev
       - name: Правила исходников
         shell: bash
         env:
@@ -37,6 +37,8 @@ jobs:
           "$RUNNER_TEMP/de-station-bin/de-station" --help
       - name: Защищённые банки
         run: sudo prlimit --memlock=1073741824:1073741824 env LD_LIBRARY_PATH="$PWD/build-install/vendor/sdk/lib" "$PWD/build-install/station-protected-tests" "$RUNNER_TEMP/protected-token-tests"
+      - name: Персональные токены
+        run: sudo prlimit --memlock=1073741824:1073741824 env LD_LIBRARY_PATH="$PWD/build-install/vendor/sdk/lib" "$PWD/build-install/station-personal-tests" "$RUNNER_TEMP/personal-token-tests"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

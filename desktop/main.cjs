@@ -50,6 +50,7 @@ app.whenReady().then(async () => {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      partition: 'station-memory',
     },
   });
   window.setMenu(null);
@@ -70,7 +71,7 @@ app.whenReady().then(async () => {
   window.on('unmaximize', () => window.maximize());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) =>
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
     callback(false),
   );
   controller = new Controller(
@@ -81,6 +82,7 @@ app.whenReady().then(async () => {
     },
   );
   const actions = new Set([
+    'vaultRegistry', 'vaultUnlock', 'vaultCreateToken', 'vaultManage', 'vaultLock', 'vaultCreateBank', 'vaultDeleteBank',
     'initialize',
     'login',
     'works',
@@ -101,6 +103,7 @@ app.whenReady().then(async () => {
     'trials',
     'trialScan',
   ]);
+  require('electron').powerMonitor.on('lock-screen', () => controller.vault.reset(true).catch(() => {}));
   ipcMain.handle('station', async (event, action, data) => {
     if (
       event.sender !== window.webContents ||
@@ -115,8 +118,10 @@ app.whenReady().then(async () => {
       const result = await controller[action](data);
       return { ok: true, result };
     } catch (error) {
-      if (controller.state.initialized)
+      if (controller.state.initialized && !action.startsWith('vault'))
         await controller.log('Ошибка', `${action}: ${error.message}`);
+      if (controller.state.initialized && action.startsWith('vault'))
+        await controller.log('Операция с токеном отклонена', JSON.stringify({ operation: action, token_id: /^[0-9a-f]{32}$/.test(data?.token_id) ? data.token_id : null, owner_id: [...controller.vault.connected.values()].find((token) => token.token_id === data?.token_id)?.owner_id || null, actor_id: controller.vault.user?.user_id || null, station: controller.vault.station }));
       return { ok: false, error: error.message };
     }
   });
