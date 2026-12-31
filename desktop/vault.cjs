@@ -46,7 +46,7 @@ class Vault {
     controller.state.vault = this.view;
   }
   emit() {
-    this.view.tokens = [...this.connected.values()].map(({ token_id, owner_id, name, unlocked, status, error }) => ({ id: token_id, owner_id, name, unlocked: Boolean(unlocked), status, error }));
+    this.view.tokens = [...this.connected.values()].map(({ id, token_id, owner_id, name, unlocked, status, error }) => ({ id: token_id || id, owner_id, name, unlocked: Boolean(unlocked), status, error }));
     this.view.pending = [...this.connected.values()].find((token) => !token.hardError && token.descriptor && (!this.c.state.authenticated || (this.user && token.needsPassword === true)))?.token_id || null;
     this.c.emit();
   }
@@ -163,7 +163,7 @@ class Vault {
         const directory = path.join(drive.root, '.digital-examen-token');
         const stat = await fs.lstat(directory).catch(() => null);
         if (!stat) continue;
-        let token = { ...drive, token_id: drive.id, unlocked: false };
+        let token = { ...drive, token_id: null, unlocked: false };
         try {
           if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error('Повреждены данные токена');
           const descriptor = await jsonFile(path.join(directory, 'descriptor.json'));
@@ -179,7 +179,7 @@ class Vault {
         } catch (error) { token.error = error.code === 'ENOENT' ? 'Отсутствуют необходимые данные токена' : 'Токен повреждён. Передайте его ответственному сотруднику'; token.hardError = true; }
         this.connected.set(drive.id, token);
         this.emit();
-        this.c.log('Токен подключён', JSON.stringify({ token_id: token.token_id, owner_id: token.owner_id || null, actor_id: this.user?.user_id || null, station: this.station })).catch(() => {});
+        this.c.log('Токен подключён', JSON.stringify({ token_id: token.token_id, drive_id: token.id, owner_id: token.owner_id || null, actor_id: this.user?.user_id || null, station: this.station })).catch(() => {});
       }
       this.view.drives = drives.map((drive) => ({ id: drive.id, name: drive.name, initialized: this.connected.has(drive.id) && !this.view.registry.some((row) => row.id === this.connected.get(drive.id).token_id && row.status === 'revoked') }));
       this.emit();
@@ -235,6 +235,7 @@ class Vault {
     const response = await this.api('/banks?token_id=' + token.token_id);
     const banks = [];
     for (const bank of response.items) {
+      if (bank.id !== bank.envelope?.payload?.bank_id) throw new Error('Идентификатор банка изменён');
       const contents = await this.rpc('metadata', token, { revision: bank.envelope });
       banks.push({ id: bank.id, token_id: token.token_id, head: hash(JSON.stringify(sort(bank.envelope))), created_at: bank.created_at, updated_at: bank.updated_at, ...contents });
     }

@@ -108,3 +108,9 @@ test('после потери компонента сохранённая раз
     assert.equal(c.settings.vaultResetRequired, false);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+test('строка таблицы использует подписанный идентификатор банка', async () => {
+  const { vault, token } = setup();
+  vault.api = async () => ({ items: [{ id: 'one', envelope: { payload: { bank_id: 'two' } } }] });
+  vault.rpc = async () => { throw new Error('Не должен вызываться'); };
+  await assert.rejects(vault.loadBanks(token), /Идентификатор банка изменён/);
+});

@@ -210,8 +210,6 @@ Json Token::provision(const std::filesystem::path& mount,const std::string& id,c
     }
     require(std::filesystem::create_directory(root),"На носителе уже есть токен");
     std::error_code permissions_error; std::filesystem::permissions(root,std::filesystem::perms::owner_all,permissions_error);
-    const auto auxiliary=keygen(EVP_PKEY_ED25519);
-    write_json(root/"auxiliary.json",{{"scope","auxiliary-only"},{"private_key",export_key(auxiliary,true)},{"public_key",export_key(auxiliary,false)}});
     Json descriptor{{"format",2},{"token_id",id},{"user_id",user}}; write_json(root/"descriptor.json",descriptor); return descriptor;
 }
 Json Token::activate(const std::filesystem::path& mount,const std::string& password,const std::string& user) {
@@ -225,6 +223,8 @@ Json Token::activate(const std::filesystem::path& mount,const std::string& passw
     Json state{{"rsa",export_key(rsa,true)},{"ed",export_key(ed,true)},{"trusted",Json::object()},{"anchors",Json::object()}};
     Json header{{"format",2},{"card",card},{"salt",encode(salt)},{"blob",hex(random(24))},{"kdf",{{"name","argon2id"},{"memory_kib",262144},{"passes",3},{"parallelism",4}}}};
     auto plain=state.dump(); const auto encrypted=encrypt(key,plain,header.dump()); wipe(plain); wipe(state); wipe(key);
+    const auto auxiliary=keygen(EVP_PKEY_ED25519);
+    write_json(root/"auxiliary.json",{{"scope","auxiliary-only"},{"private_key",export_key(auxiliary,true)},{"public_key",export_key(auxiliary,false)}});
     write_json(root/header.at("blob").get<std::string>(),encrypted); write_json(root/"token.json",header); write_json(root/"integrity.json",{{"digest",hash(header.dump()+encrypted.dump())}}); return card;
 }
 Json Token::prove(const Json& challenge) {

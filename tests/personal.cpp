@@ -29,6 +29,7 @@ int main(int argc,char** argv) {
         std::ofstream(root/"keep.txt")<<"keep";
         const std::string id(32,'a'), password="Надёжная фраза 7391";
         Token::provision(root,id,"17");
+        check(!std::filesystem::exists(root/".digital-examen-token/auxiliary.json") && !std::filesystem::exists(root/".digital-examen-token/token.json"));
         denied([&] { Token::provision(root,id,"17"); });
         denied([&] { Token::activate(root,password,"18"); });
         denied([&] { Token::activate(root,"qwerty123","17"); });
