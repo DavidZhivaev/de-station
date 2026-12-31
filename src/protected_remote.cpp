@@ -16,7 +16,7 @@ std::vector<Json> RemoteStore::history(const std::string& bank,int after_version
     std::vector<Json> result; std::string head;
     for (size_t page=0;page<10000;++page) {
         const auto response=backend.request("GET","/protected-banks/banks/"+bank+"/history?after_version="+std::to_string(after_version));
-        if (head.empty()) head=response.at("head"); else if (head!=response.at("head")) throw std::runtime_error("Банк изменился во время синхронизации; повторите чтение");
+        if (head.empty()) head=response.at("head"); else if (head!=response.at("head").get<std::string>()) throw std::runtime_error("Банк изменился во время синхронизации; повторите чтение");
         for (const auto& revision : response.at("history")) result.push_back(revision);
         if (response.at("next_version").is_null()) return result;
         const auto next=response.at("next_version").get<int>(); if (next<=after_version) throw std::runtime_error("История не продвигается"); after_version=next;

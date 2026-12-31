@@ -387,32 +387,36 @@ Json process_session(const Path& input, const Path& output, const Path& data,
             {"chains", linked.at("chains").size()}, {"session", std::filesystem::absolute(output / "session.json").string()}};
 }
 
-Json correct_symbol(const Path& directory, const Path& data, const std::string& stem,
-                    const std::string& field, size_t index, const std::string& symbol) {
+static Json correct_cells(const Path& directory, const Path& data, const std::string& stem,
+                          const std::string& field, const std::vector<std::pair<size_t,std::string>>& edits) {
     SessionLock lock(directory);
-    if (std::filesystem::exists(directory / "attempt.json")) throw std::runtime_error("Нельзя менять отправляемый сеанс");
-    if (letters(symbol).size() > 1) throw std::runtime_error("Введите один символ или пустую строку");
-    auto manifest = read_json(directory / "session.json");
-    bool found = false;
-    for (auto& record : manifest["pages"]) if (record.at("stem") == stem) {
-        auto& cells = record.at("fields").at(field);
-        if (index >= cells.size()) throw std::runtime_error("Нет такой ячейки");
-        const auto old = cells.at(index);
-        if (!symbol.empty() && !old.at("probs").contains(symbol) && !decimal(symbol,1))
-            throw std::runtime_error("Символ отсутствует в алфавите поля");
-        Cell corrected;
-        corrected.empty = symbol.empty();
-        if (!symbol.empty()) corrected.probs[symbol] = 1;
-        cells[index] = corrected.json();
-        const auto overrides_path = directory / "overrides" / (stem + ".json");
-        auto overrides = std::filesystem::exists(overrides_path) ? read_json(overrides_path) : Json{{"edits",Json::array()}};
-        overrides["source_sha256"] = record.at("source_sha256");
-        overrides["geometry_sha256"] = file_digest(data / "geometry.json");
-        overrides["edits"].push_back({{"field",field},{"index",index},{"before",old},{"after",cells[index]}});
-        write_json(overrides_path,overrides);
-        record["corrections"] = overrides.at("edits");
-        write_json(directory / "pages" / (stem + ".json"),record);
-        found = true; break;
+    if (std::filesystem::exists(directory/"attempt.json")) throw std::runtime_error("Нельзя менять отправляемый сеанс");
+    auto manifest=read_json(directory/"session.json"); bool found=false;
+    for (auto& record : manifest["pages"]) if (record.at("stem")==stem) {
+        auto& cells=record.at("fields").at(field); Json changes=Json::array();
+        for (const auto& [index,symbol] : edits) {
+            if (index>=cells.size() || letters(symbol).size()>1) throw std::runtime_error("Неверная ячейка или символ");
+            const auto old=cells.at(index);
+            if (!symbol.empty() && !old.at("probs").contains(symbol) && !decimal(symbol,1)) throw std::runtime_error("Символ отсутствует в алфавите поля");
+            Cell corrected; corrected.empty=symbol.empty(); if (!symbol.empty()) corrected.probs[symbol]=1;
+            cells[index]=corrected.json(); changes.push_back({{"field",field},{"index",index},{"before",old},{"after",cells[index]}});
+        }
+        if (cells.size()==13) {
+            std::string number; bool any=false;
+            for (const auto& cell : cells) {
+                if (cell.value("empty",false)) continue;
+                double best=-1; std::string digit;
+                for (auto it=cell.at("probs").begin();it!=cell.at("probs").end();++it) if (it.value().get<double>()>best) { best=it.value().get<double>(); digit=it.key(); }
+                any=true; number+=digit;
+            }
+            const auto ids=read_json(data/"ids.json").get<std::vector<std::string>>();
+            if (any && (number.size()!=13 || std::find(ids.begin(),ids.end(),number)==ids.end())) throw std::runtime_error("Номер отсутствует в ids.json; исправьте поле целиком");
+        }
+        const auto path=directory/"overrides"/(stem+".json");
+        auto overrides=std::filesystem::exists(path) ? read_json(path) : Json{{"edits",Json::array()}};
+        overrides["source_sha256"]=record.at("source_sha256"); overrides["geometry_sha256"]=file_digest(data/"geometry.json");
+        for (const auto& change : changes) overrides["edits"].push_back(change);
+        write_json(path,overrides); record["corrections"]=overrides.at("edits"); write_json(directory/"pages"/(stem+".json"),record); found=true; break;
     }
     if (!found) throw std::runtime_error("Страница не найдена");
     std::vector<Page> pages;
@@ -429,20 +433,18 @@ Json correct_symbol(const Path& directory, const Path& data, const std::string& 
     return {{"ready",manifest.at("ready")},{"linking",manifest.at("linking")},{"protocol",manifest.at("protocol")}};
 }
 
-Json correct_field(const Path& directory, const Path& data, const std::string& stem,
-                   const std::string& field, const std::string& value) {
-    const auto manifest = read_json(directory/"session.json");
-    auto page = std::find_if(manifest.at("pages").begin(),manifest.at("pages").end(),[&](const auto& record) { return record.at("stem") == stem; });
-    if (page == manifest.at("pages").end() || !page->at("fields").contains(field)) throw std::runtime_error("Поле не найдено");
-    const auto count = page->at("fields").at(field).size();
-    if (!value.empty() && (!decimal(value,count) || value.size() != count)) throw std::runtime_error("Неверное количество цифр");
-    if (count == 13 && !value.empty()) {
-        const auto ids = read_json(data/"ids.json").get<std::vector<std::string>>();
-        if (std::find(ids.begin(),ids.end(),value) == ids.end()) throw std::runtime_error("Номер отсутствует в ids.json");
-    }
-    Json result;
-    for (size_t i = 0; i < count; ++i) result = correct_symbol(directory,data,stem,field,i,value.empty() ? "" : value.substr(i,1));
-    return result;
+Json correct_symbol(const Path& directory,const Path& data,const std::string& stem,const std::string& field,size_t index,const std::string& symbol) {
+    return correct_cells(directory,data,stem,field,{{index,symbol}});
+}
+Json correct_field(const Path& directory,const Path& data,const std::string& stem,const std::string& field,const std::string& value) {
+    const auto manifest=read_json(directory/"session.json");
+    auto page=std::find_if(manifest.at("pages").begin(),manifest.at("pages").end(),[&](const auto& record) { return record.at("stem")==stem; });
+    if (page==manifest.at("pages").end() || !page->at("fields").contains(field)) throw std::runtime_error("Поле не найдено");
+    const auto count=page->at("fields").at(field).size();
+    if (!value.empty() && (!decimal(value,count) || value.size()!=count)) throw std::runtime_error("Неверное количество цифр");
+    std::vector<std::pair<size_t,std::string>> edits;
+    for (size_t i=0;i<count;++i) edits.emplace_back(i,value.empty() ? "" : value.substr(i,1));
+    return correct_cells(directory,data,stem,field,edits);
 }
 
 Json identify_page(const Path& directory, const Path& data, const std::string& stem,

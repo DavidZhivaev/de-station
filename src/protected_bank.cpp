@@ -151,14 +151,14 @@ struct Token::Impl {
     std::string signature(const std::string& value) { return provider ? provider->sign(value) : sign(ed,value); }
     Bytes open_key(const std::string& value) { return provider ? provider->open_key(value) : unwrap(rsa,value,false); }
     void save() { auto text=state.dump(); auto encrypted=encrypt(password_key,text,header.dump()); wipe(text); write_json(root/header.at("blob").get<std::string>(),encrypted); }
-    void trusted(const Json& other) { check_card(other); const auto& id=other.at("identity"); const auto token=id.at("token_id").get<std::string>(); require(token==card.at("identity").at("token_id") || state.at("trusted").value(token,"")==fingerprint(id),"Ключ сотрудника не подтверждён вне сервера"); }
+    void trusted(const Json& other) { check_card(other); const auto& id=other.at("identity"); const auto token=id.at("token_id").get<std::string>(); require(token==card.at("identity").at("token_id").get<std::string>() || state.at("trusted").value(token,"")==fingerprint(id),"Ключ сотрудника не подтверждён вне сервера"); }
     Bytes bank_key(const Json& revision) {
         const auto& payload=revision.at("payload"); const auto author=payload.at("author").get<std::string>(); const auto& writer=payload.at("recipients").at(author).at("card");
         check_card(writer); require(verify(writer.at("identity"),payload.dump(),revision.at("signature")),"Изменение не подписано доверенным автором");
         const auto bank=payload.at("bank_id").get<std::string>(); require(state.at("anchors").contains(bank),"Сначала подтвердите банк и его контрольную версию вне сервера");
         const auto& anchor=state.at("anchors").at(bank); require(payload.at("version").get<int>()>=anchor.at("version").get<int>(),"Обнаружен откат версии");
-        require(payload.at("version")!=anchor.at("version") || revision_hash(revision)==anchor.at("hash"),"Подмена контрольной версии");
-        require(payload.at("version")==anchor.at("version") && revision_hash(revision)==anchor.at("hash"),"Сначала проверьте подписанную историю изменений");
+        require(payload.at("version")!=anchor.at("version") || revision_hash(revision)==anchor.at("hash").get<std::string>(),"Подмена контрольной версии");
+        require(payload.at("version")==anchor.at("version") && revision_hash(revision)==anchor.at("hash").get<std::string>(),"Сначала проверьте подписанную историю изменений");
         const auto id=card.at("identity").at("token_id").get<std::string>(); const auto& grant=payload.at("recipients").at(id);
         require(grant.at("card")==card,"Публичный ключ токена подменён"); auto key=open_key(grant.at("wrapped_key")); require(key.size()==32,"Неверный ключ банка"); return key;
     }
@@ -172,7 +172,7 @@ Json Token::create(const std::filesystem::path& mount,const std::string& passwor
     std::filesystem::create_directory(root); std::filesystem::permissions(root,std::filesystem::perms::owner_all);
     const auto rsa=provider ? Key{} : keygen(EVP_PKEY_RSA), ed=provider ? Key{} : keygen(EVP_PKEY_ED25519);
     Json identity=provider ? provider->public_identity().at("identity") : Json{{"format",1},{"token_id",hex(random(16))},{"user_id",user},{"encryption_key",export_key(rsa,false)},{"signing_key",export_key(ed,false)}};
-    Json card=provider ? provider->public_identity() : Json{{"identity",identity},{"proof",sign(ed,identity.dump())}}; check_card(card); require(identity.at("user_id")==user,"Токен принадлежит другому сотруднику");
+    Json card=provider ? provider->public_identity() : Json{{"identity",identity},{"proof",sign(ed,identity.dump())}}; check_card(card); require(identity.at("user_id").get<std::string>()==user,"Токен принадлежит другому сотруднику");
     const auto salt=random(32); auto password_key=derive(password,salt); Json state{{"rsa",provider ? "" : export_key(rsa,true)},{"ed",provider ? "" : export_key(ed,true)},{"trusted",Json::object()},{"anchors",Json::object()}};
     Json header{{"format",1},{"card",card},{"salt",encode(salt)},{"blob",hex(random(24))}};
     for (int i=0;i<64;++i) write_json(root/hex(random(24)),{{"data",encode(random(256))}});
@@ -188,7 +188,7 @@ Token::Token(const std::filesystem::path& mount,const std::string& password,std:
     auto plain=decrypt(impl->password_key,read_json(impl->root/blob),impl->header.dump()); impl->state=Json::parse(plain); wipe(plain);
     if (provider) { require(provider->public_identity()==impl->card && provider->present() && provider->unlocked(),"Аппаратный токен не подтверждён"); impl->provider=std::move(provider); return; }
     impl->rsa=import_key(impl->state.at("rsa"),true); impl->ed=import_key(impl->state.at("ed"),true);
-    require(export_key(impl->rsa,false)==impl->card.at("identity").at("encryption_key") && export_key(impl->ed,false)==impl->card.at("identity").at("signing_key"),"Ключ токена подменён");
+    require(export_key(impl->rsa,false)==impl->card.at("identity").at("encryption_key").get<std::string>() && export_key(impl->ed,false)==impl->card.at("identity").at("signing_key").get<std::string>(),"Ключ токена подменён");
 }
 Token::~Token() { lock(); }
 Json Token::public_identity() const { return impl->card; }
@@ -198,9 +198,9 @@ void Token::lock() { if (impl->provider) impl->provider->lock(); impl->rsa.reset
 void Token::trust(const Json& card,const std::string& verified_fingerprint) { require(unlocked() && present(),"Токен заблокирован"); check_card(card); require(fingerprint(card.at("identity"))==verified_fingerprint,"Отпечаток ключа не совпал"); impl->state["trusted"][card.at("identity").at("token_id").get<std::string>()]=verified_fingerprint; impl->save(); }
 void Token::anchor(const std::string& bank,int version,const std::string& head,const std::string& owner) {
     require(unlocked() && present() && version>0 && head.size()==64,"Неверная контрольная версия");
-    bool known=owner==fingerprint(impl->card.at("identity")); for (const auto& value : impl->state.at("trusted")) known|=value==owner;
+    bool known=owner==fingerprint(impl->card.at("identity")); for (const auto& value : impl->state.at("trusted")) known|=value.get<std::string>()==owner;
     require(known,"Владелец банка не подтверждён вне сервера");
-    const auto old=impl->state.at("anchors").value(bank,Json::object()); require(old.empty() || (version>=old.at("version").get<int>() && (version!=old.at("version") || head==old.at("hash"))),"Контрольная версия не может быть отозвана");
+    const auto old=impl->state.at("anchors").value(bank,Json::object()); require(old.empty() || (version>=old.at("version").get<int>() && (version!=old.at("version") || head==old.at("hash").get<std::string>())),"Контрольная версия не может быть отозвана");
     impl->state["anchors"][bank]={{"version",version},{"hash",head},{"owner",owner}}; impl->save();
 }
 Json Token::create_bank(const Json& contents,const std::vector<Json>& editors,const Json& school_recovery) {
@@ -225,7 +225,7 @@ void Token::read(const Json& revision,const std::function<void(const Json&)>& vi
 }
 void Token::read_version(const std::vector<Json>& chain,const std::function<void(const Json&)>& visitor) {
     require(unlocked() && present() && !chain.empty(),"Нет проверяемой истории"); const auto& head=chain.back(); require(chain.front().at("payload").at("bank_id")==head.at("payload").at("bank_id"),"Подмена банка"); auto current=impl->document(head);
-    for (size_t i=1;i<chain.size();++i) { const auto& payload=chain[i].at("payload"); require(payload.at("bank_id")==head.at("payload").at("bank_id") && payload.at("version").get<int>()==chain[i-1].at("payload").at("version").get<int>()+1 && std::find(payload.at("parents").begin(),payload.at("parents").end(),revision_hash(chain[i-1]))!=payload.at("parents").end(),"Подмена исторической версии"); }
+    for (size_t i=1;i<chain.size();++i) { const auto& payload=chain[i].at("payload"); require(payload.at("bank_id")==head.at("payload").at("bank_id") && payload.at("version").get<int>()==chain[i-1].at("payload").at("version").get<int>()+1 && std::find(payload.at("parents").begin(),payload.at("parents").end(),Json(revision_hash(chain[i-1])))!=payload.at("parents").end(),"Подмена исторической версии"); }
     const auto& target=chain.front(); const auto& payload=target.at("payload"); const auto author=payload.at("author").get<std::string>(); require(verify(payload.at("recipients").at(author).at("card").at("identity"),payload.dump(),target.at("signature")),"Подпись исторической версии неверна");
     const auto epoch=std::to_string(payload.at("epoch").get<int>()); auto key=payload.at("epoch")==head.at("payload").at("epoch") ? impl->bank_key(head) : decode(current.at("_history_keys").at(epoch));
     auto plain=decrypt(key,payload.at("cipher"),aad(payload).dump()); auto document=Json::parse(plain); wipe(plain); wipe(current); if (document.contains("_history_keys")) { wipe(document["_history_keys"]); document.erase("_history_keys"); }
@@ -255,8 +255,8 @@ Json Token::change_access(const Json& revision,const std::vector<Json>& recipien
 void Token::accept(const std::vector<Json>& history) {
     require(unlocked() && present() && !history.empty(),"Нет проверяемой истории"); const auto bank=history.front().at("payload").at("bank_id").get<std::string>(); require(impl->state.at("anchors").contains(bank),"Нужна независимая контрольная версия банка"); auto anchor=impl->state.at("anchors").at(bank); Json previous;
     for (const auto& revision : history) {
-        const auto& payload=revision.at("payload"); require(payload.at("bank_id")==bank,"Подмена банка"); const int version=payload.at("version"); const auto digest=revision_hash(revision);
-        if (version==anchor.at("version") && digest==anchor.at("hash")) { previous=payload; continue; }
+        const auto& payload=revision.at("payload"); require(payload.at("bank_id").get<std::string>()==bank,"Подмена банка"); const int version=payload.at("version"); const auto digest=revision_hash(revision);
+        if (version==anchor.at("version") && digest==anchor.at("hash").get<std::string>()) { previous=payload; continue; }
         require(!previous.empty() && version==anchor.at("version").get<int>()+1 && std::find(payload.at("parents").begin(),payload.at("parents").end(),anchor.at("hash"))!=payload.at("parents").end(),"Разрыв или откат подписанной истории");
         const auto author=payload.at("author").get<std::string>(); require(previous.at("recipients").contains(author),"Автор не имел доступа к предыдущей версии"); const auto& grant=previous.at("recipients").at(author); const auto role=grant.at("role");
         require(verify(grant.at("card").at("identity"),payload.dump(),revision.at("signature")),"Подпись истории неверна");
@@ -310,7 +310,7 @@ Json CipherOutbox::flush(const std::function<Json(const Json&)>& send) {
     std::sort(pending.begin(),pending.end(),[](const auto& a,const auto& b) { const auto& x=a.second.at("payload"); const auto& y=b.second.at("payload"); return std::make_pair(x.at("bank_id").template get<std::string>(),x.at("version").template get<int>()) < std::make_pair(y.at("bank_id").template get<std::string>(),y.at("version").template get<int>()); });
     for (const auto& entry : pending) {
         const auto& revision=entry.second; const auto digest=revision_hash(revision);
-        const auto receipt=send(revision); require(receipt.at("hash")==digest,"Квитанция относится к другому изменению"); write_json(root/(digest+".ack"),{{"hash",digest},{"conflict",receipt.value("conflict",false)}}); result.push_back(receipt);
+        const auto receipt=send(revision); require(receipt.at("hash").get<std::string>()==digest,"Квитанция относится к другому изменению"); write_json(root/(digest+".ack"),{{"hash",digest},{"conflict",receipt.value("conflict",false)}}); result.push_back(receipt);
     }
     return result;
 }

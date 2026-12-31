@@ -572,6 +572,9 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     bool invalid_field=false;
     try { correct_field(folder/"result",data,stem,"next","9999999999999"); } catch (const std::exception&) { invalid_field=true; }
     require(invalid_field,"manual_number_requires_master_ids");
+    invalid_field=false;
+    try { correct_symbol(folder/"result",data,stem,"next",0,"9"); } catch (const std::exception&) { invalid_field=true; }
+    require(invalid_field,"single_symbol_cannot_bypass_master_ids");
     correct_field(folder/"result",data,stem,"next",code);
     const auto fixed=read_json(folder/"result/session.json").at("pages")[0].at("fields").at("next");
     for (size_t i=0;i<code.size();++i) require(fixed[i].at("probs").at(code.substr(i,1))==1.0,"manual_number_has_full_confidence");
