@@ -412,11 +412,11 @@ static Json correct_cells(const Path& directory, const Path& data, const std::st
             const auto ids=read_json(data/"ids.json").get<std::vector<std::string>>();
             if (any && (number.size()!=13 || std::find(ids.begin(),ids.end(),number)==ids.end())) throw std::runtime_error("Номер отсутствует в ids.json; исправьте поле целиком");
         }
-        const auto path=directory/"overrides"/(stem+".json");
+        const auto path=directory / "overrides" / (stem+".json");
         auto overrides=std::filesystem::exists(path) ? read_json(path) : Json{{"edits",Json::array()}};
         overrides["source_sha256"]=record.at("source_sha256"); overrides["geometry_sha256"]=file_digest(data/"geometry.json");
         for (const auto& change : changes) overrides["edits"].push_back(change);
-        write_json(path,overrides); record["corrections"]=overrides.at("edits"); write_json(directory/"pages"/(stem+".json"),record); found=true; break;
+        write_json(path,overrides); record["corrections"]=overrides.at("edits"); write_json(directory / "pages" / (stem+".json"),record); found=true; break;
     }
     if (!found) throw std::runtime_error("Страница не найдена");
     std::vector<Page> pages;
