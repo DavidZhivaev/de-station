@@ -153,7 +153,7 @@ class Controller {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (!response.ok) {
-      if (response.status === 401 || response.status === 403) await this.expire();
+      if (response.status === 401) await this.expire();
       const data = await response.json().catch(() => ({}));
       throw new Error(
         typeof data.detail === 'string' ? data.detail : `Ошибка сервера (${response.status})`,

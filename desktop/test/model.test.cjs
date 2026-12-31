@@ -475,3 +475,18 @@ test('последний выбор работы побеждает и не жд
     assert.equal(controller.state.selected.id, ids[1]);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
+
+test('запрет операции не завершает авторизацию сотрудника', async (t) => {
+  const { Controller } = require('../controller.cjs');
+  const controller = new Controller('/unused', '/unused', () => {});
+  let expired = 0;
+  controller.refresh = async () => ({ access_token: 'test' });
+  controller.expire = async () => { expired++; };
+  let status = 403;
+  t.mock.method(global, 'fetch', async () => new Response(JSON.stringify({ detail: 'Токен отозван' }), { status, headers: { 'Content-Type': 'application/json' } }));
+  await assert.rejects(controller.request('/protected-banks/tokens/' + 'a'.repeat(32)), /Токен отозван/);
+  assert.equal(expired, 0);
+  status = 401;
+  await assert.rejects(controller.request('/protected-banks/context'), /Токен отозван/);
+  assert.equal(expired, 1);
+});

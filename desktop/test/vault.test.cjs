@@ -127,3 +127,24 @@ test('автомонтирование выбирает только файло�
   ];
   assert.deepEqual(unmountedUSB(rows), ['/dev/sdb1', '/dev/sdc']);
 });
+test('опрос повторно читает незавершённый дескриптор USB', async (t) => {
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vault-descriptor-'));
+  const readFile = fs.readFile.bind(fs), realpath = fs.realpath.bind(fs);
+  t.mock.method(fs, 'readFile', (file, ...args) => file === '/proc/self/mountinfo' ? Promise.resolve('42 11 8:1 / ' + root + ' rw - vfat /dev/fake rw\n') : readFile(file, ...args));
+  t.mock.method(fs, 'realpath', (file, ...args) => file === '/sys/dev/block/8:1' ? Promise.resolve('/sys/devices/usb-test/block/fake') : realpath(file, ...args));
+  const { vault } = setup(); vault.connected.clear();
+  try {
+    await fs.mkdir(path.join(root, '.digital-examen-token'));
+    await vault.discover();
+    const incomplete = [...vault.connected.values()][0];
+    assert.equal(incomplete.descriptor, undefined);
+    await fs.writeFile(path.join(root, '.digital-examen-token/descriptor.json'), JSON.stringify({ format: 2, token_id: 'a'.repeat(32), user_id: '17' }));
+    incomplete.retryAt = 0;
+    await vault.discover();
+    assert.equal([...vault.connected.values()][0].token_id, 'a'.repeat(32));
+    assert.equal([...vault.connected.values()][0].error, undefined);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

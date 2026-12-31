@@ -48,6 +48,7 @@ class Vault {
   constructor(controller) {
     this.c = controller;
     this.connected = new Map();
+    this.provisioning = new Set();
     this.user = null;
     this.session = process.env.XDG_SESSION_ID || '';
     this.station = hash(os.hostname()).slice(0, 32);
@@ -194,7 +195,7 @@ class Vault {
       }
       for (const drive of drives) {
         const existing = this.connected.get(drive.id);
-        if (existing) continue;
+        if (this.provisioning.has(drive.id) || existing?.descriptor || existing?.retryAt > Date.now()) continue;
         const directory = path.join(drive.root, '.digital-examen-token');
         const stat = await fs.lstat(directory).catch(() => null);
         if (!stat) continue;
@@ -211,10 +212,11 @@ class Vault {
             if (integrity.digest !== hash(JSON.stringify(sort(header)) + JSON.stringify(sort(blob)))) throw new Error('Повреждены данные токена');
           }
           token = { ...token, token_id: descriptor.token_id, owner_id: Number(descriptor.user_id), descriptor, header, stamp: header ? hash(JSON.stringify(header)) : '' };
-        } catch (error) { token.error = error.code === 'ENOENT' ? 'Отсутствуют необходимые данные токена' : 'Токен повреждён. Передайте его ответственному сотруднику'; token.hardError = true; }
+        } catch (error) { token.error = error.code === 'ENOENT' ? 'Отсутствуют необходимые данные токена' : 'Токен повреждён. Передайте его ответственному сотруднику'; token.hardError = true; token.retryAt = Date.now() + 1000; }
+        if (this.provisioning.has(drive.id)) continue;
         this.connected.set(drive.id, token);
         this.emit();
-        this.c.log('Токен подключён', JSON.stringify({ token_id: token.token_id, drive_id: token.id, owner_id: token.owner_id || null, actor_id: this.user?.user_id || null, station: this.station })).catch(() => {});
+        if (!existing || existing.token_id !== token.token_id) this.c.log('Токен подключён', JSON.stringify({ token_id: token.token_id, drive_id: token.id, owner_id: token.owner_id || null, actor_id: this.user?.user_id || null, station: this.station })).catch(() => {});
       }
       this.view.drives = drives.map((drive) => ({ id: drive.id, name: drive.name, initialized: this.connected.has(drive.id) && !this.view.registry.some((row) => row.id === this.connected.get(drive.id).token_id && row.status === 'revoked') }));
       this.emit();
@@ -326,9 +328,12 @@ class Vault {
     }
     if (!Number.isSafeInteger(owner_id) || !this.view.employees.some((item) => item.id === owner_id)) throw new Error('Выберите сотрудника');
     const token_id = id();
-    await this.api('/tokens', { method: 'POST', body: { token_id, owner_id } });
-    try { await this.rpc('provision', { ...drive, token_id }, { owner_id: String(owner_id), retired_id }); }
-    catch (error) { await this.api('/tokens/' + token_id + '/revoke', { method: 'POST' }).catch(() => {}); throw error; }
+    this.provisioning.add(drive.id);
+    try {
+      await this.api('/tokens', { method: 'POST', body: { token_id, owner_id } });
+      try { await this.rpc('provision', { ...drive, token_id }, { owner_id: String(owner_id), retired_id }); }
+      catch (error) { await this.api('/tokens/' + token_id + '/revoke', { method: 'POST' }).catch(() => {}); throw error; }
+    } finally { this.provisioning.delete(drive.id); }
     this.connected.delete(drive.id);
     await this.discover();
     return this.registry();
