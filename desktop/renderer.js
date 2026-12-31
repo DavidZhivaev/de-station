@@ -554,7 +554,7 @@ function demoSheet() {
 }
 function modal(title, body, footer, wide = false) {
   modalRoot.innerHTML = `<div class="modal-overlay"><section class="station-dialog modal-content ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><h2 class="modal-title" id="modal-title">${title}</h2><button data-action="dismiss" aria-label="Закрыть">${icon('close')}</button></header><div class="modal-body">${body}<div class="error" id="modal-error" role="alert"></div></div><footer class="modal-footer">${footer}</footer></section></div>`;
-  setTimeout(() => modalRoot.querySelector('input,select,button')?.focus(), 0);
+  setTimeout(() => (modalRoot.querySelector('input,select') || modalRoot.querySelector('.modal-footer button:not(:disabled)') || modalRoot.querySelector('button'))?.focus(), 0);
 }
 function showExtra() {
   modal(
