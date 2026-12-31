@@ -147,6 +147,7 @@ function render() {
   const key = JSON.stringify([
     page,
     state.authenticated,
+    state.vault?.operator,
     state.selected?.id,
     state.scanning,
     state.processing,
