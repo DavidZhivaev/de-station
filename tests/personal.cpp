@@ -1,9 +1,26 @@
 #include "protected_bank.hpp"
 #include <fstream>
 #include <iostream>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
 using namespace de::vault;
 void check(bool value) { if (!value) throw std::runtime_error("personal regression"); }
 template<class F> void denied(F action) { bool failed=false; try { action(); } catch (...) { failed=true; } check(failed); }
+std::string encoded(const Bytes& data) { std::string result((data.size()+2)/3*4,'\0'); EVP_EncodeBlock(reinterpret_cast<unsigned char*>(result.data()),data.data(),static_cast<int>(data.size())); return result; }
+Json challenge(const Json& card,const Bytes& secret) {
+    const auto text=card.at("identity").at("encryption_key").get<std::string>(); Bytes der(text.size());
+    const auto size=EVP_DecodeBlock(der.data(),reinterpret_cast<const unsigned char*>(text.data()),static_cast<int>(text.size())); check(size>0);
+    const auto* cursor=der.data(); std::unique_ptr<EVP_PKEY,decltype(&EVP_PKEY_free)> key(d2i_PUBKEY(nullptr,&cursor,size),EVP_PKEY_free); check(bool(key));
+    std::unique_ptr<EVP_PKEY_CTX,decltype(&EVP_PKEY_CTX_free)> context(EVP_PKEY_CTX_new(key.get(),nullptr),EVP_PKEY_CTX_free);
+    check(context && EVP_PKEY_encrypt_init(context.get())>0 && EVP_PKEY_CTX_set_rsa_padding(context.get(),RSA_PKCS1_OAEP_PADDING)>0);
+    check(EVP_PKEY_CTX_set_rsa_oaep_md(context.get(),EVP_sha256())>0 && EVP_PKEY_CTX_set_rsa_mgf1_md(context.get(),EVP_sha256())>0);
+    const std::string label="de-station-token-activation-v1"; auto* label_data=OPENSSL_memdup(label.data(),label.size()); check(label_data);
+    check(EVP_PKEY_CTX_set0_rsa_oaep_label(context.get(),label_data,static_cast<int>(label.size()))>0);
+    size_t count=0; check(EVP_PKEY_encrypt(context.get(),nullptr,&count,secret.data(),secret.size())>0); Bytes cipher(count);
+    check(EVP_PKEY_encrypt(context.get(),cipher.data(),&count,secret.data(),secret.size())>0); cipher.resize(count);
+    return {{"payload",{{"operation","activate"},{"token_id",card.at("identity").at("token_id")},{"card_hash",hash(card.dump())},{"challenge",std::string(64,'c')}}},{"encrypted_secret",encoded(cipher)}};
+}
 int main(int argc,char** argv) {
     try {
         if (argc!=2) return 2;
@@ -19,6 +36,8 @@ int main(int argc,char** argv) {
         denied([&] { Token::activate(root,password,"17"); });
         denied([&] { Token wrong(root,"Неверный пароль 7391"); });
         Token token(root,password);
+        const Bytes secret(32,7); const auto request=challenge(card,secret); const auto proof=token.prove(request);
+        check(proof.at("secret")==encoded(secret) && verify(card.at("identity"),request.at("payload").dump(),proof.at("proof")));
         const Json contents{{"name","ПРИВАТНЫЙ БАНК"},{"parallel",9},{"subject","Математика"},{"positions",15},{"task","СЕКРЕТНОЕ УСЛОВИЕ"}};
         const auto first=token.create_bank(contents,{},nullptr);
         check(first.at("payload").at("recipients").size()==1 && first.dump().find("ПРИВАТНЫЙ")==std::string::npos);

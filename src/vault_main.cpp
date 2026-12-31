@@ -23,9 +23,9 @@ void clear(Json& value) {
     else if (value.is_structured()) for (auto& item:value) clear(item);
     value.clear();
 }
-void audit(const std::string& token,const std::string& actor,const char* operation) {
+void audit(const std::string& token,const std::string& owner,const std::string& actor,const char* operation) {
     char hostname[256]{}; gethostname(hostname,sizeof(hostname)-1); const auto now=std::time(nullptr); std::tm utc{}; gmtime_r(&now,&utc); std::ostringstream date; date<<std::put_time(&utc,"%FT%TZ");
-    std::clog<<Json{{"token_id",token},{"owner_id",actor},{"actor_id",actor},{"station",hash(hostname).substr(0,32)},{"time",date.str()},{"operation",operation}}.dump()<<std::endl;
+    std::clog<<Json{{"token_id",token},{"owner_id",owner},{"actor_id",actor},{"station",hash(hostname).substr(0,32)},{"time",date.str()},{"operation",operation}}.dump()<<std::endl;
 }
 struct Secret { Json value; ~Secret() { clear(value); } };
 struct Login {
@@ -90,7 +90,7 @@ int main() {
         unsigned long seen_epoch=0;
         while (true) {
             syscall(SYS_keyctl,KEYCTL_SET_TIMEOUT,keyring,60);
-            if (seen_epoch!=epoch || !allowed) { for (const auto& [id,saved]:tokens) audit(id,actor,"session-locked"); tokens.clear(); syscall(SYS_keyctl,KEYCTL_CLEAR,keyring); seen_epoch=epoch; }
+            if (seen_epoch!=epoch || !allowed) { for (const auto& [id,saved]:tokens) audit(id,actor,actor,"session-locked"); tokens.clear(); syscall(SYS_keyctl,KEYCTL_CLEAR,keyring); seen_epoch=epoch; }
             pollfd waiting{server,POLLIN,0}; if (poll(&waiting,1,100)<=0) continue;
             const int client=accept4(server,nullptr,nullptr,SOCK_CLOEXEC); if (client<0) continue;
             ucred peer{}; socklen_t size=sizeof(peer); if (getsockopt(client,SOL_SOCKET,SO_PEERCRED,&peer,&size)!=0 || peer.uid!=getuid()) { close(client); continue; }
@@ -99,9 +99,9 @@ int main() {
                 auto input=read_request(client); Secret command{Json::parse(input)}; OPENSSL_cleanse(input.data(),input.size()); input.clear();
                 const auto& request=command.value; const auto operation=request.at("operation").get<std::string>();
                 const auto user=request.value("user_id",std::string());
-                if (operation=="reset" || (!actor.empty() && actor!=user)) { for (const auto& [id,saved]:tokens) audit(id,actor,"identity-reset"); tokens.clear(); syscall(SYS_keyctl,KEYCTL_CLEAR,keyring); }
+                if (operation=="reset" || (!actor.empty() && actor!=user)) { for (const auto& [id,saved]:tokens) audit(id,actor,user,"identity-reset"); tokens.clear(); syscall(SYS_keyctl,KEYCTL_CLEAR,keyring); }
                 actor=user; Json result=Json::object(); const auto started_epoch=epoch.load();
-                if (operation!="reset") {
+                if (operation!="reset" && operation!="bind") {
                     if (!allowed || !login.allowed()) throw std::runtime_error("Сеанс ОС заблокирован");
                     const auto root=request.at("root").get<std::string>();
                     if (!usb_mount(root)) throw std::runtime_error("Токен не подключён к USB");

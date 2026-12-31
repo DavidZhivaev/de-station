@@ -107,11 +107,15 @@ std::string sign(const Key& key, const std::string& message) {
     require(context && EVP_DigestSignInit(context.get(),nullptr,nullptr,nullptr,key.get())==1 && EVP_DigestSign(context.get(),signature.data(),&length,reinterpret_cast<const unsigned char*>(message.data()),message.size())==1,"Не удалось подписать изменение");
     signature.resize(length); return encode(signature);
 }
-Bytes unwrap(const Key& key, const std::string& wrapped, bool sealing, const Bytes& input = {}) {
+Bytes unwrap(const Key& key, const std::string& wrapped, bool sealing, const Bytes& input = {}, const std::string& label = "") {
     auto bytes=sealing ? input : decode(wrapped);
     std::unique_ptr<EVP_PKEY_CTX,decltype(&EVP_PKEY_CTX_free)> context(EVP_PKEY_CTX_new(key.get(),nullptr),EVP_PKEY_CTX_free);
     require(context && (sealing ? EVP_PKEY_encrypt_init(context.get()) : EVP_PKEY_decrypt_init(context.get()))>0,"Не удалось открыть ключ банка");
     require(EVP_PKEY_CTX_set_rsa_padding(context.get(),RSA_PKCS1_OAEP_PADDING)>0 && EVP_PKEY_CTX_set_rsa_oaep_md(context.get(),EVP_sha256())>0 && EVP_PKEY_CTX_set_rsa_mgf1_md(context.get(),EVP_sha256())>0,"Не удалось настроить шифрование ключа");
+    if (!label.empty()) {
+        auto* data=OPENSSL_memdup(label.data(),label.size()); require(data,"Не удалось задать контекст ключа");
+        if (EVP_PKEY_CTX_set0_rsa_oaep_label(context.get(),data,static_cast<int>(label.size()))<=0) { OPENSSL_free(data); throw std::runtime_error("Не удалось задать контекст ключа"); }
+    }
     size_t count=0;
     const auto run=[&](unsigned char* out,size_t* n) { return sealing ? EVP_PKEY_encrypt(context.get(),out,n,bytes.data(),bytes.size()) : EVP_PKEY_decrypt(context.get(),out,n,bytes.data(),bytes.size()); };
     require(run(nullptr,&count)>0,"Не удалось открыть ключ банка"); Bytes result(count);
@@ -226,7 +230,8 @@ Json Token::activate(const std::filesystem::path& mount,const std::string& passw
 Json Token::prove(const Json& challenge) {
     require(unlocked() && present(),"Токен заблокирован");
     const auto& payload=challenge.at("payload"); require(payload.at("operation")=="activate" && payload.at("token_id")==impl->card.at("identity").at("token_id") && payload.at("card_hash")==hash(impl->card.dump()),"Неверная проверка активации");
-    auto secret=impl->open_key(challenge.at("encrypted_secret")); require(secret.size()==32,"Неверная проверка ключа");
+    require(impl->header.at("format")==2 && !impl->provider,"Неверный формат активации");
+    auto secret=unwrap(impl->rsa,challenge.at("encrypted_secret"),false,{},"de-station-token-activation-v1"); require(secret.size()==32,"Неверная проверка ключа");
     return {{"card",impl->card},{"proof",impl->signature(payload.dump())},{"secret",encode(secret)}};
 }
 Json Token::sign_action(const Json& payload) {

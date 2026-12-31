@@ -79,3 +79,32 @@ test('зашифрованная очередь переживает потер�
     assert.deepEqual(await fs.readdir(directory), []);
   } finally { await fs.rm(c.root, { recursive: true, force: true }); }
 });
+test('смена сотрудника связывается с компонентом даже без USB', async () => {
+  const { vault } = setup();
+  vault.connected.clear();
+  vault.user = null;
+  const operations = [];
+  vault.api = async () => ({ user_id: 18, operator: false, subjects: [] });
+  vault.rpc = async (operation) => { operations.push([operation, vault.user.user_id]); return {}; };
+  await vault.context();
+  assert.deepEqual(operations, [['bind', 18]]);
+});
+test('после потери компонента сохранённая разблокировка принудительно сбрасывается', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { c, vault, token } = setup();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vault-fence-'));
+  c.settings = {};
+  c.settingsPath = path.join(root, 'settings.json');
+  vault.session = 'missing-test-session';
+  try {
+    await assert.rejects(vault.rpc('status', token), /недоступен/);
+    assert.equal(JSON.parse(await fs.readFile(c.settingsPath, 'utf8')).vaultResetRequired, true);
+    const operations = [];
+    vault.transport = async (operation) => { operations.push(operation); return {}; };
+    await vault.rpc('status', token);
+    assert.deepEqual(operations, ['reset', 'status']);
+    assert.equal(c.settings.vaultResetRequired, false);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});

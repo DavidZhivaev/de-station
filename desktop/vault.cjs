@@ -47,7 +47,7 @@ class Vault {
   }
   emit() {
     this.view.tokens = [...this.connected.values()].map(({ token_id, owner_id, name, unlocked, status, error }) => ({ id: token_id, owner_id, name, unlocked: Boolean(unlocked), status, error }));
-    this.view.pending = [...this.connected.values()].find((token) => !token.hardError && token.descriptor && (!this.user || token.needsPassword === true))?.token_id || null;
+    this.view.pending = [...this.connected.values()].find((token) => !token.hardError && token.descriptor && (!this.c.state.authenticated || (this.user && token.needsPassword === true)))?.token_id || null;
     this.c.emit();
   }
   async start() {
@@ -56,11 +56,31 @@ class Vault {
       await exec('systemctl', ['--user', 'start', 'de-station-vault@' + this.session + '.service'], { timeout: 10000 }).catch(() => {});
     }
     this.discovery = setInterval(() => this.discover().catch(() => {}), 200);
-    this.verification = setInterval(() => this.verify().catch(() => {}), 1000);
+    this.verification = setInterval(() => {
+      if (!this.user && this.c.state.authenticated) {
+        if (!this.contextLoading) {
+          this.contextLoading = true;
+          this.context().catch(() => {}).finally(() => this.contextLoading = false);
+        }
+      } else this.verify().catch(() => {});
+    }, 1000);
     await this.discover();
     if (this.c.state.authenticated) await this.context().catch(() => {});
   }
   async rpc(operation, token, data = {}) {
+    if (operation !== 'reset' && this.c.settings?.vaultResetRequired) {
+      await this.transport('reset');
+      this.c.settings.vaultResetRequired = false;
+      await atomicJson(this.c.settingsPath, this.c.settings);
+    }
+    const result = await this.transport(operation, token, data);
+    if (operation === 'reset' && this.c.settings?.vaultResetRequired) {
+      this.c.settings.vaultResetRequired = false;
+      await atomicJson(this.c.settingsPath, this.c.settings);
+    }
+    return result;
+  }
+  async transport(operation, token, data = {}) {
     if (!this.session || !/^[a-zA-Z0-9_-]+$/.test(this.session)) throw new Error('Защищённый компонент сеанса недоступен');
     const socket = path.join('/run/user', String(process.getuid()), 'de-station-vault-' + this.session + '.sock');
     const request = { operation, user_id: this.user ? String(this.user.user_id) : '', root: token?.root, token_id: token?.token_id, ...data };
@@ -73,14 +93,21 @@ class Vault {
         text += data;
         if (text.length > 96 * 1024 * 1024) client.destroy(new Error('Превышен размер пакета'));
       });
-      client.on('error', () => reject(new Error('Защищённый компонент сеанса недоступен')));
+      const failed = async () => {
+        if (this.c.settings && this.c.settingsPath) {
+          this.c.settings.vaultResetRequired = true;
+          await atomicJson(this.c.settingsPath, this.c.settings).catch(() => {});
+        }
+        reject(new Error('Защищённый компонент сеанса недоступен'));
+      };
+      client.on('error', failed);
       client.on('end', () => {
-        try {
-          const response = JSON.parse(text);
-          if (!response.ok) throw new Error(response.error);
-          this.view.component = true;
-          resolve(response.result);
-        } catch (error) { reject(error); }
+        let response;
+        try { response = JSON.parse(text); } catch { failed(); return; }
+        if (!response || typeof response.ok !== 'boolean') { failed(); return; }
+        if (!response.ok) { reject(new Error(response.error)); return; }
+        this.view.component = true;
+        resolve(response.result);
       });
     });
   }
@@ -91,6 +118,7 @@ class Vault {
     const next = await this.api('/context');
     if (this.user && this.user.user_id !== next.user_id) await this.reset();
     this.user = next;
+    await this.rpc('bind').catch(() => {});
     this.view.operator = next.operator;
     this.view.subjects = next.subjects;
     for (const token of this.connected.values()) { token.checked = 0; token.error = null; token.hardError = false; }

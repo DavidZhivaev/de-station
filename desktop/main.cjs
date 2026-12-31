@@ -4,7 +4,6 @@ const {
   ipcMain,
   protocol,
   net,
-  session,
   nativeImage,
   screen,
 } = require('electron');
@@ -130,7 +129,7 @@ app.whenReady().then(async () => {
     if (action === 'minimize') window.minimize();
     if (action === 'close') window.close();
   });
-  protocol.handle('station', async (request) => {
+  window.webContents.session.protocol.handle('station', async (request) => {
     const url = new URL(request.url);
     const stem = url.pathname.slice(1);
     if (!/^[a-f0-9]{64}$/.test(stem) || !controller.state.authenticated)
