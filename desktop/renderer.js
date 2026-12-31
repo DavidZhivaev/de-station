@@ -1045,6 +1045,7 @@ function vaultContent() {
 }
 function syncTokenDialog() {
   const vault = state.vault;
+  if (vault?.mountError && !tokenNotices.has('mount:' + vault.mountError)) { tokenNotices.add('mount:' + vault.mountError); toast(vault.mountError, true); }
   for (const token of vault?.tokens || []) {
     const key = token.id + ':' + token.error;
     if (token.error && !tokenNotices.has(key)) { tokenNotices.add(key); toast(token.error, true); }

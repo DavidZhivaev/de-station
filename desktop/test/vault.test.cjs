@@ -114,3 +114,16 @@ test('строка таблицы использует подписанный и
   vault.rpc = async () => { throw new Error('Не должен вызываться'); };
   await assert.rejects(vault.loadBanks(token), /Идентификатор банка изменён/);
 });
+test('автомонтирование выбирает только файловые системы USB', () => {
+  const { unmountedUSB } = require('../vault.cjs');
+  const rows = [
+    { name: '/dev/sda', tran: 'sata', type: 'disk', fstype: 'ext4', mountpoints: [null] },
+    { name: '/dev/sdb', tran: 'usb', type: 'disk', children: [
+      { name: '/dev/sdb1', type: 'part', fstype: 'vfat', mountpoints: [null] },
+      { name: '/dev/sdb2', type: 'part', fstype: 'ext4', mountpoints: ['/media/ready'] },
+      { name: '/dev/sdb3', type: 'part', fstype: 'crypto_LUKS', mountpoints: [null] },
+    ] },
+    { name: '/dev/sdc', tran: 'usb', type: 'disk', fstype: 'exfat', mountpoints: [] },
+  ];
+  assert.deepEqual(unmountedUSB(rows), ['/dev/sdb1', '/dev/sdc']);
+});

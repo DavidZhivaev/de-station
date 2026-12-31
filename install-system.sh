@@ -5,6 +5,15 @@ if [[ "$EUID" -ne 0 ]]; then exec sudo -n -- "$0" "$@"; fi
 station_gui="$(readlink -f "$1")"
 station_core="$(readlink -f "$2")"
 [[ -f "$station_gui/main.cjs" && -x "$station_gui/node_modules/electron/dist/electron" && -x "$station_core/libexec/de-station" && -f "$3" && -f "$4" && -f "$5" ]] || exit 2
+if ! command -v udisksctl >/dev/null; then
+  if command -v apt-get >/dev/null; then
+    apt-get update
+    apt-get install -y --no-install-recommends udisks2
+  elif command -v dnf >/dev/null; then
+    dnf install -y --setopt=install_weak_deps=False udisks2
+  else printf '%s\n' 'Для подключения USB-флешек нужен UDisks2'; exit 2;
+  fi
+fi
 station_prefix=/opt/station-processing
 station_release="$station_prefix/releases/$(date -u +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$station_release/desktop" "$station_release/core" /usr/local/bin /usr/local/libexec /usr/share/applications /etc/xdg/autostart

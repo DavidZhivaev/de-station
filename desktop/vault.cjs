@@ -26,6 +26,15 @@ async function usbMounts() {
   return result;
 }
 
+function unmountedUSB(rows, usb = false) {
+  const filesystems = new Set(['vfat', 'exfat', 'ntfs', 'ntfs3', 'ext2', 'ext3', 'ext4', 'btrfs', 'xfs']);
+  return rows.flatMap((row) => {
+    const connected = usb || row.tran === 'usb';
+    const own = connected && ['disk', 'part'].includes(row.type) && filesystems.has(row.fstype) && !(row.mountpoints || []).some(Boolean) && /^\/dev\/[a-zA-Z0-9_-]+$/.test(row.name) ? [row.name] : [];
+    return [...own, ...unmountedUSB(row.children || [], connected)];
+  });
+}
+
 async function jsonFile(file) {
   const handle = await fs.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
@@ -55,6 +64,7 @@ class Vault {
       await exec('systemctl', ['--user', 'daemon-reload'], { timeout: 10000 }).catch(() => {});
       await exec('systemctl', ['--user', 'start', 'de-station-vault@' + this.session + '.service'], { timeout: 10000 }).catch(() => {});
     }
+    this.mountTimer = setInterval(() => this.autoMount().catch(() => {}), 200);
     this.discovery = setInterval(() => this.discover().catch(() => {}), 200);
     this.verification = setInterval(() => {
       if (!this.user && this.c.state.authenticated) {
@@ -135,6 +145,31 @@ class Vault {
     for (const token of this.connected.values()) { token.unlocked = false; token.needsPassword = true; token.checked = 0; token.error = null; }
     this.emit();
     await reset;
+  }
+  async autoMount() {
+    if (this.mounting || this.c.closed) return;
+    this.mounting = true;
+    try {
+      const devices = [];
+      for (const name of (await fs.readdir('/sys/class/block')).sort()) {
+        const source = '/sys/class/block/' + name;
+        const physical = await fs.realpath(source).catch(() => '');
+        if (physical.includes('/usb')) devices.push(physical + ':' + (await fs.lstat(source)).ino);
+      }
+      const stamp = devices.join('|');
+      const now = Date.now();
+      if (stamp === this.blockStamp && (now > (this.probeUntil || 0) || now - (this.lastProbe || 0) < 1000)) return;
+      if (stamp !== this.blockStamp) { this.blockStamp = stamp; this.probeUntil = now + 10000; }
+      this.lastProbe = now;
+      this.view.mountError = '';
+      if (!devices.length) return;
+      const result = await exec('lsblk', ['--json', '--paths', '--output', 'NAME,TRAN,TYPE,FSTYPE,MOUNTPOINTS'], { timeout: 5000, maxBuffer: 1024 * 1024 });
+      for (const device of unmountedUSB(JSON.parse(result.stdout).blockdevices || [])) {
+        try { await exec('udisksctl', ['mount', '--block-device', device, '--no-user-interaction'], { timeout: 10000 }); }
+        catch { this.view.mountError = 'Не удалось подключить USB-флешку. Проверьте подключение и разрешения системы.'; this.emit(); }
+      }
+    } catch { this.view.mountError = 'Не удалось проверить USB-носители. Проверьте наличие lsblk и UDisks2.'; this.emit(); }
+    finally { this.mounting = false; }
   }
   async discover() {
     if (this.discovering || this.c.closed) return;
@@ -363,11 +398,11 @@ class Vault {
     this.emit();
     return this.c.state;
   }
-  close() { clearInterval(this.discovery); clearInterval(this.verification); }
+  close() { clearInterval(this.mountTimer); clearInterval(this.discovery); clearInterval(this.verification); }
 }
 function sort(value) {
   if (Array.isArray(value)) return value.map(sort);
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sort(value[key])]));
   return value;
 }
-module.exports = { Vault, usbMounts, sort };
+module.exports = { Vault, usbMounts, sort, unmountedUSB };
