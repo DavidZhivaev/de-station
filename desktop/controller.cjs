@@ -782,7 +782,7 @@ class Controller {
       }
     }, 1500);
     try {
-      await this.run(['scan', path.join(session, 'input'), '10000', dpi]);
+      await this.run(['scan', path.join(session, 'input'), '10000', '--dpi=' + dpi]);
     } catch (error) {
       await this.log('Сканирование остановлено', error.message);
     } finally {
@@ -854,15 +854,14 @@ class Controller {
         )
       )
         throw new Error('Проверьте количество цифр в каждом поле');
+      const ids = new Set(await readJson(path.join(process.env.DE_DATA || path.join(os.homedir(), '.local/share/de-station/current/share/de-station'), 'ids.json'), []));
+      if (edits.some((edit) => fields[edit.field].length === 13 && edit.value && !ids.has(edit.value)))
+        throw new Error('Номер отсутствует в ids.json');
       this.state.processing = true;
       this.emit();
       try {
         for (const edit of edits)
-          for (const [index, symbol] of Array.from(
-            { length: fields[edit.field].length },
-            (_, index) => edit.value[index] || '',
-          ).entries())
-            await this.run(['correct', output, stem, edit.field, index, symbol]);
+          await this.run(['correct-field', output, stem, edit.field, edit.value]);
         await this.log('Подтверждён спорный бланк', stem);
       } finally {
         this.state.processing = false;

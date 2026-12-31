@@ -569,6 +569,13 @@ static void session_cases(const Path& data, const Geometry& geometry, const std:
     require(corrected.at("ready"),"manual_correction_relinks");
     result = process_session(folder / "input.pdf",folder / "result",data,state,work);
     require(read_json(folder / "result" / "session.json").at("pages")[0].at("corrections").size() == 1,"manual_correction_survives_resume");
+    bool invalid_field=false;
+    try { correct_field(folder/"result",data,stem,"next","9999999999999"); } catch (const std::exception&) { invalid_field=true; }
+    require(invalid_field,"manual_number_requires_master_ids");
+    correct_field(folder/"result",data,stem,"next",code);
+    const auto fixed=read_json(folder/"result/session.json").at("pages")[0].at("fields").at("next");
+    for (size_t i=0;i<code.size();++i) require(fixed[i].at("probs").at(code.substr(i,1))==1.0,"manual_number_has_full_confidence");
+    correct_field(folder/"result",data,stem,"next","");
     auto revoked = state;
     revoked["sheet_types"] = Json::object();
     require(!make_outbox(folder / "result",geometry,revoked,Json::object()).at("ready"),"outbox_checks_current_issue");
@@ -681,6 +688,15 @@ static void orientation_cases(const Path& data, const Geometry& geometry, const 
         for (const auto& record : pages) require(record.at("identity").at("code").get<std::string>() == code,"pdf_sides_belong_to_same_sheet");
     }
     const auto root = folder/"session";
+    auto unknown = manifest;
+    auto unreadable = unknown["pages"][0];
+    unreadable["stem"] = std::string(64,'f');
+    unreadable["identity"] = Identity().json();
+    unreadable["problem"] = "unreadable_identity";
+    unknown["pages"].push_back(unreadable);
+    write_json(root/"session.json",unknown);
+    const auto with_unknown = make_outbox(root,geometry,state,Json::object());
+    require(with_unknown.at("ready") && with_unknown.at("first") == 2 && with_unknown.at("remaining").size() == 1,"unknown_page_retained_while_valid_chains_send");
     auto pending = manifest;
     pending["pages"][0]["problem"] = "unreadable_identity";
     for (auto& chain : pending["linking"]["chains"]) if (chain["title"] == second) chain["ready"] = false;

@@ -256,10 +256,6 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     decoders.finish();
     for (auto& [ordinal,record] : records) {
-        if (record.value("not_form",false)) {
-            manifest["unrecognized_pages"] = manifest.value("unrecognized_pages",0) + 1;
-            continue;
-        }
         apply_overrides(record,output,data,true);
         if (!record.value("blank",false) && record.contains("identity")) {
             auto identity = Page::from_json(record).identity;
@@ -345,31 +341,31 @@ Json process_session(const Path& input, const Path& output, const Path& data,
     }
     readers.finish();
     std::map<std::string,std::string> rescanned;
-    std::set<std::string> duplicate_rescans;
     for (const auto& record : manifest["pages"]) {
         const auto id = Page::from_json(record).identity;
-        if (record.value("capture_dpi",300) != 600 || record.contains("problem") || !id.valid() || id.source != "qr" || id.barcodes.size() != 1 || id.barcodes[0] != id.code) continue;
+        if (!id.valid()) continue;
         const auto key = id.work+":"+id.code+":"+id.type;
-        if (rescanned.contains(key)) duplicate_rescans.insert(key);
         rescanned[key] = record.at("stem");
     }
     for (auto& record : manifest["pages"]) {
         record.erase("superseded_by");
         const auto id = Page::from_json(record).identity;
         const auto key = id.work+":"+id.code+":"+id.type;
-        if (record.value("capture_dpi",300) == 300 && id.valid() && rescanned.contains(key) && !duplicate_rescans.contains(key))
+        if (id.valid() && rescanned.contains(key) && record.at("stem") != rescanned.at(key))
             record["superseded_by"] = rescanned.at(key);
     }
     for (auto& record : manifest["pages"]) {
         const auto source = record.value("image",record.value("original",""));
-        if (!source.empty() && (record.at("identity").value("type","") != "" || record.value("alignment",Json::object()).value("matched",0) >= 3)) {
+        if (!source.empty() && !record.value("blank",false)) {
             const auto preview = std::filesystem::absolute(output / "preview" / (record.at("stem").get<std::string>() + ".png"));
-            if (!std::filesystem::exists(preview)) {
+            const auto source_hash=file_digest(source);
+            if (!std::filesystem::exists(preview) || record.value("preview_source_hash","")!=source_hash) {
                 auto image = cv::imread(source,cv::IMREAD_GRAYSCALE);
                 if (!image.empty()) {
                     cv::Mat small;
                     cv::resize(image,small,cv::Size(),std::min(1.0,240.0/image.cols),std::min(1.0,240.0/image.cols),cv::INTER_AREA);
                     save_image(preview,small);
+                    record["preview_source_hash"]=source_hash;
                 }
             }
             if (std::filesystem::exists(preview)) record["preview"] = preview.string();
@@ -433,6 +429,22 @@ Json correct_symbol(const Path& directory, const Path& data, const std::string& 
     return {{"ready",manifest.at("ready")},{"linking",manifest.at("linking")},{"protocol",manifest.at("protocol")}};
 }
 
+Json correct_field(const Path& directory, const Path& data, const std::string& stem,
+                   const std::string& field, const std::string& value) {
+    const auto manifest = read_json(directory/"session.json");
+    auto page = std::find_if(manifest.at("pages").begin(),manifest.at("pages").end(),[&](const auto& record) { return record.at("stem") == stem; });
+    if (page == manifest.at("pages").end() || !page->at("fields").contains(field)) throw std::runtime_error("Поле не найдено");
+    const auto count = page->at("fields").at(field).size();
+    if (!value.empty() && (!decimal(value,count) || value.size() != count)) throw std::runtime_error("Неверное количество цифр");
+    if (count == 13 && !value.empty()) {
+        const auto ids = read_json(data/"ids.json").get<std::vector<std::string>>();
+        if (std::find(ids.begin(),ids.end(),value) == ids.end()) throw std::runtime_error("Номер отсутствует в ids.json");
+    }
+    Json result;
+    for (size_t i = 0; i < count; ++i) result = correct_symbol(directory,data,stem,field,i,value.empty() ? "" : value.substr(i,1));
+    return result;
+}
+
 Json identify_page(const Path& directory, const Path& data, const std::string& stem,
                    const std::string& type, const std::string& code, Backend* backend) {
     Path input;
@@ -443,6 +455,8 @@ Json identify_page(const Path& directory, const Path& data, const std::string& s
         if (std::filesystem::exists(directory / "attempt.json")) throw std::runtime_error("Нельзя менять отправляемый сеанс");
         const Geometry geometry(data / "geometry.json");
         if (!geometry.known(type) || !decimal(code,13)) throw std::runtime_error("Неверный тип или номер бланка");
+        const auto ids = read_json(data/"ids.json").get<std::vector<std::string>>();
+        if (std::find(ids.begin(),ids.end(),code) == ids.end()) throw std::runtime_error("Номер отсутствует в ids.json");
         const auto manifest = read_json(directory / "session.json");
         input = manifest.at("input").get<std::string>(); work = manifest.at("work_id");
         if (work.empty()) throw std::runtime_error("Сначала укажите работу при обработке");

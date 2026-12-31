@@ -1,0 +1,4 @@
+Сторонние компоненты интерфейса сохраняют исходные права и условия.
+Lato: SIL Open Font License 1.1, см. Lato-LICENSE.txt.
+Bootstrap: The Bootstrap Authors, MIT, см. Bootstrap-LICENSE.txt.
+Значки: Lucide, https://lucide.dev, см. Lucide-LICENSE.txt.

@@ -45,6 +45,9 @@ test('600 dpi предлагается при повреждении кодов 
   assert.equal(scanView({ ready: true, pages: [page] }).retry600, false);
   assert.equal(scanView({ ready: true, pages: [{ ...page, identity: { ...page.identity, source: 'barcode+backend' } }] }).damaged, 1);
   assert.equal(scanView({ unrecognized_pages: 2 }).retry600, true);
+  const unknown = scanView({ pages: [{ stem: 'unknown', not_form: true, problem: 'unreadable_identity', identity: {} }] });
+  assert.equal(unknown.pages.length, 1);
+  assert.equal(unknown.retry600, true);
   assert.equal(scanView({ pages: [{ ...page, superseded_by: 'new' }, { ...page, stem: 'new' }] }).pages.length, 1);
 });
 
@@ -223,10 +226,12 @@ test('проверка полей отклоняет весь неверный �
     /количество цифр/,
   );
   assert.equal(calls, 0);
+  await assert.rejects(controller.verify({ stem: 'page', edits: [{ field: 'next', value: '0000000000000' }] }), /ids.json/);
+  assert.equal(calls, 0);
   controller.loadScan = async () => {};
   controller.log = async () => {};
   await controller.verify({ stem: 'page', edits: [{ field: 'next', value: '' }] });
-  assert.equal(calls, 13);
+  assert.equal(calls, 1);
   assert.equal(controller.state.processing, false);
 });
 

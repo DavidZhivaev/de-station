@@ -16,7 +16,7 @@ function shortName(user = {}) {
 function scanView(manifest = {}) {
   const issues = [...(manifest.linking?.problems || []), ...(manifest.protocol?.problems || [])];
   const pages = (manifest.pages || []).filter(
-    (p) => !p.blank && !p.superseded_by && !p.not_form && (p.problem || p.identity?.type || p.alignment?.matched >= 3),
+    (p) => !p.blank && !p.superseded_by && (p.problem || p.identity?.type || p.alignment?.matched >= 3),
   );
   const damaged = pages.filter((p) =>
     p.problem || !p.image || !p.identity?.code || !p.identity?.work ||
@@ -42,7 +42,7 @@ function scanView(manifest = {}) {
       disputed: disputed.has(p.stem),
       problem: p.problem || '',
       fields: disputed.has(p.stem) ? p.fields || {} : {},
-      image: `station://scan/${p.stem}`,
+      image: `station://scan/${p.stem}?v=${p.image_sha256 || p.original_sha256 || ''}`,
       original: `station://original/${p.stem}`,
     })),
     disputes: disputed.size,

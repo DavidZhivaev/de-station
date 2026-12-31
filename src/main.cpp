@@ -298,7 +298,7 @@ std::string selected_device(const std::string& kind) {
 void help() {
     std::cout << "de-station — обработка экзаменационных бланков\n"
               << "  works [смещение] [размер страницы]\n  work <UUID>\n  print-materials <UUID> <ID группы>\n  print-extra <UUID> <число листов>\n"
-              << "  equipment | watch\n  scan <каталог> <число сторон>\n  print <PDF>\n  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
+              << "  equipment | watch\n  scan <каталог> <число сторон> [--dpi=300|--dpi=600]\n  print <PDF>\n  devices\n  diagnostics\n  resources\n  options <сканер>\n  profiles\n"
               << "  scan <сканер> <каталог> <число сторон> [настройки.json]\n"
               << "  login <auth.json>\n  refresh\n  logout\n  state <UUID> <state.json>\n"
               << "  process <файл или каталог> <сеанс> [UUID] [state.json]\n"
@@ -334,6 +334,7 @@ int main(int argc, char** argv) {
         } else if (command == "trial" && argc == 4) result = trial_scan(argv[2],argv[3],data);
         else if (command == "identify" && argc == 6) result = identify_page(argv[2],data,argv[3],argv[4],argv[5]);
         else if (command == "correct" && argc == 7) result = correct_symbol(argv[2],data,argv[3],argv[4],static_cast<size_t>(std::stoul(argv[5])),argv[6]);
+        else if (command == "correct-field" && argc == 6) result = correct_field(argv[2],data,argv[3],argv[4],argv[5]);
         else if (command == "pending" && argc == 2) result = pending_sessions();
         else if (command == "resume" && argc == 3) {
             std::unique_ptr<Backend> connection;
@@ -350,11 +351,11 @@ int main(int argc, char** argv) {
         else if (command == "cancel-print" && argc == 4) { cancel_print(argv[2],std::stoi(argv[3])); result = {{"cancelled",true}}; }
         else if (command == "devices" && argc == 2) result = Scanner().devices();
         else if (command == "options" && argc == 3) result = Scanner().options(argv[2]);
-        else if (command == "scan" && (argc == 4 || (argc == 5 && (std::string(argv[4]) == "300" || std::string(argv[4]) == "600")))) {
+        else if (command == "scan" && (argc == 4 || (argc == 5 && (std::string(argv[4]) == "--dpi=300" || std::string(argv[4]) == "--dpi=600")))) {
             const auto name = selected_device("scanner");
             Scanner scanner;
             auto options = automatic_scanner_options(scanner,name,data);
-            options["resolution"] = argc == 5 ? std::stoi(argv[4]) : 300;
+            options["resolution"] = argc == 5 ? std::stoi(argv[4]+6) : 300;
             result = scanner.scan(name,options,argv[2],std::stoi(argv[3]));
         }
         else if (command == "scan" && argc >= 5 && argc <= 6) {

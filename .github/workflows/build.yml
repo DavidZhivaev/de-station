@@ -35,6 +35,8 @@ jobs:
       - name: Запуск
         run: |
           "$RUNNER_TEMP/de-station-bin/de-station" --help
+      - name: Защищённые банки
+        run: sudo prlimit --memlock=1073741824:1073741824 env LD_LIBRARY_PATH="$PWD/build-install/vendor/sdk/lib" "$PWD/build-install/station-protected-tests" "$RUNNER_TEMP/protected-token-tests"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

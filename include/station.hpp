@@ -176,7 +176,8 @@ Json scanner_profile(const Json& catalog, const std::string& os, const std::stri
 
 struct ApiError : std::runtime_error {
     long status;
-    explicit ApiError(long value) : std::runtime_error("API вернул HTTP " + std::to_string(value)), status(value) {}
+    Json response;
+    explicit ApiError(long value, Json body = nullptr) : std::runtime_error("API вернул HTTP " + std::to_string(value)), status(value), response(std::move(body)) {}
 };
 
 class Backend {
@@ -200,6 +201,7 @@ Json prepare_session(const Path& directory, const Path& data, Backend* backend =
 Json resume_session(const Path& directory, const Path& data, Backend* backend = nullptr);
 Json identify_page(const Path& directory, const Path& data, const std::string& stem, const std::string& type, const std::string& code, Backend* backend = nullptr);
 Json correct_symbol(const Path& directory, const Path& data, const std::string& stem, const std::string& field, size_t index, const std::string& symbol);
+Json correct_field(const Path& directory, const Path& data, const std::string& stem, const std::string& field, const std::string& value);
 Json deliver_session(const Path& directory, Backend& connection);
 Json cleanup_session(const Path& directory);
 Json printers();

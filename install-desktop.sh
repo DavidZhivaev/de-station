@@ -29,7 +29,7 @@ cd "$station_source/desktop"
 [[ -x node_modules/electron/dist/electron ]] || { printf '%s\n' 'Не найден Electron'; exit 1; }
 station_release="$station_prefix/versions/$(date -u +%Y%m%dT%H%M%S)-$$"
 mkdir -p "$station_release" "$HOME/.local/bin"
-cp -a main.cjs controller.cjs model.cjs preload.cjs pdf.cjs pdf-worker.cjs preview.cjs renderer.js style.css ui2-kit.css index.html assets package.json package-lock.json node_modules "$station_release/"
+cp -a main.cjs controller.cjs model.cjs preload.cjs pdf.cjs pdf-worker.cjs preview.cjs renderer.js style.css index.html assets package.json package-lock.json node_modules "$station_release/"
 if [[ -L "$station_prefix/current" ]]; then
   ln -s "$(readlink -f "$station_prefix/current")" "$station_prefix/.previous-$$"
   mv -Tf "$station_prefix/.previous-$$" "$station_prefix/previous"

@@ -86,7 +86,7 @@ static std::string perform(CURL* handle, const std::string& base, const std::str
         (method == "POST" ? ". Результат отправки неизвестен; перед повтором проверьте scan-state" : ""));
     long status = 0;
     curl_easy_getinfo(request.get(), CURLINFO_RESPONSE_CODE, &status);
-    if (status < 200 || status >= 300) throw ApiError(status);
+    if (status < 200 || status >= 300) throw ApiError(status,Json::parse(response,nullptr,false));
     if (pdf) {
         char* type = nullptr;
         curl_easy_getinfo(handle,CURLINFO_CONTENT_TYPE,&type);

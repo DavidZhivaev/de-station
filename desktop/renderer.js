@@ -53,6 +53,14 @@ const date = (value) =>
 const button = (text, action, style = '', disabled = false, extra = '') =>
   `<button class="btn ${style.split(' ').includes('green') || style === 'selected' ? 'btn-success' : style.split(' ').includes('red') ? 'btn-danger' : style === 'white' ? 'btn-outline-primary' : 'btn-primary'} ${style}" data-action="${action}" ${disabled ? 'disabled' : ''} ${extra}>${text}</button>`;
 
+function printButton(text, action, style, disabled, extra) {
+  const id = /data-id="(\d+)"/.exec(extra)?.[1];
+  const key = action.startsWith('trial-') ? 'trial-' + id : id;
+  const downloading = action === 'download' || action === 'trial-download';
+  return state.printing?.key === key && state.printing.download === downloading
+    ? button('Остановить', 'cancelPrint', 'red', false, extra)
+    : button(text, action, style, disabled, extra);
+}
 async function call(action, data = {}) {
   const response = await window.station.call(action, data);
   if (!response.ok) throw new Error(response.error);
@@ -85,7 +93,7 @@ function titlebar() {
   return `<div class="titlebar"><img src="assets/icon.svg" alt=""><span>Станция обработки${preview ? ' (пример интерфейса)' : ''}</span><div class="window-actions"><button data-action="minimize" aria-label="Свернуть">${icon('minimize')}</button><button data-action="close" aria-label="Закрыть">${icon('close')}</button></div></div>`;
 }
 function navItem(id, title, symbol, reason = '') {
-  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}><img class="nav-symbol" src="assets/nav/${id}.svg" alt=""><span>${title}</span></button>${reason ? `<span class="tooltip" role="tooltip">${reason}</span>` : ''}</div>`;
+  return `<div class="nav-wrap"><button data-action="nav" data-page="${id}" class="app-menu-item ${page === id ? 'active' : ''}" ${reason ? 'disabled' : ''}><img class="nav-symbol" src="assets/nav/${id}.svg" alt=""><span>${title}</span></button></div>`;
 }
 let renderedPage = '';
 let worksLoaded = false,
@@ -93,6 +101,7 @@ let worksLoaded = false,
   protocolAt = 0,
   protocolLoading = false;
 let lastMarkup = '';
+let worksRefreshed = false;
 let lastRenderKey = '';
 let layoutObserver;
 let layoutFrame;
@@ -133,7 +142,7 @@ function render() {
     state.processing,
     state.equipment.scanner,
     [...refreshing],
-    Boolean(state.printing),
+    state.printing,
     state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024,
     data,
   ]);
@@ -147,7 +156,7 @@ function render() {
     return;
   }
   if (!state.selected && ['scanning', 'printing', 'protocol'].includes(page)) page = 'works';
-  const markup = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`;
+  const markup = `${titlebar()}<div class="layout"><aside class="sidebar app-sidebar"><nav class="nav">${navItem('works', 'Работа', 'works')}${navItem('scanning', 'Сканирование', 'scan', state.selected ? '' : 'Не выбрана работа')}${navItem('printing', 'Печать', 'print', state.selected ? '' : 'Не выбрана работа')}${navItem('protocol', 'Протокол', 'works', state.selected ? '' : 'Не выбрана работа')}${navItem('trials', 'Апробация', 'check')}${navItem('history', 'История', 'history')}</nav></aside><main class="main">${pageHeader()}<div class="page-body">${content()}</div></main></div>`.replace(/\s+title="[^"]*"/g, '');
   if (markup === lastMarkup) return;
   const preserve = renderedPage === page && app.querySelector('.layout');
   if (!preserve) {
@@ -337,11 +346,11 @@ function pageHeader() {
   if (page === 'scanning') {
     title = 'Сканирование материалов';
     const lowMemory = state.memoryAvailable !== undefined && state.memoryAvailable < 384 * 1024 * 1024;
-    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', '', locked || !state.scan.pages.length)}${button('Спорные', 'disputes', '', locked || !state.scan.disputes)}${button('Сканировать 300 dpi', 'scan', '', locked || lowMemory)}${button('Сканировать 600 dpi', 'scan600', '', locked || lowMemory || !state.scan.retry600 || !state.equipment.scanner?.supports600)}${button('Отправить', 'submit', '', locked || !state.scan.pages.length)}</div>`;
+    actions = `<div class="actions scan-actions">${button('Сбросить', 'reset', '', locked || !state.scan.pages.length)}${button('Спорные', 'disputes', '', locked || !state.scan.disputes)}${button(state.scanning ? 'Остановить' : 'Сканировать 300 dpi', state.scanning ? 'stopScan' : 'scan', '', state.scanning ? state.stopping : locked || lowMemory)}${button('Сканировать 600 dpi', 'scan600', '', locked || lowMemory || !state.scan.retry600 || !state.equipment.scanner?.supports600)}${button('Отправить', 'submit', '', locked || !state.scan.pages.length)}</div>`;
   }
   if (page === 'printing') {
     title = 'Печать бланков';
-    actions = button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
+    actions = state.printing?.key === 'extra' ? button('Остановить', 'cancelPrint', 'extra-action red') : button('Дополнительные бланки', 'extra', 'extra-action', Boolean(state.printing));
   }
   if (page === 'works') actions = button('Обновить', 'refresh-works', '', refreshing.has('refresh-works'));
   if (page === 'protocol') {
@@ -349,8 +358,6 @@ function pageHeader() {
     actions = button('Обновить', 'refresh-protocol', '', refreshing.has('refresh-protocol'));
   }
   if (page === 'trials') title = 'Апробация оборудования';
-  if (state.printing && ['printing', 'trials'].includes(page))
-    actions += button('Остановить печать', 'cancelPrint', 'red');
   if (page === 'history') {
     title = 'Логи событий';
     actions = button('Скачать', 'exportHistory');
@@ -358,7 +365,7 @@ function pageHeader() {
   return `<header class="page-header"><div class="page-header-title"><h1>${title}</h1></div><div class="page-header-actions">${actions}</div></header>`;
 }
 function pagination(count, server = false) {
-  return server && nextWorks !== null
+  return server && !worksRefreshed && nextWorks !== null
     ? '<footer class="pagination">' +
         button('Показать ещё', 'more-works', 'white', loadingWorks) +
         '</footer>'
@@ -464,14 +471,14 @@ function trialsContent() {
               ? (row.size / 1024).toFixed(0) + ' КБ'
               : (row.size / 1048576).toFixed(1) + ' МБ') +
           '</td><td class="actions-cell"><div class="row-actions">' +
-          button(
+          printButton(
             'Скачать',
             'trial-download',
             'white',
             Boolean(state.printing) || state.processing || !row.ready,
             'data-id="' + row.id + '"',
           ) +
-          button(
+          printButton(
             'Печать',
             'trial-print',
             '',
@@ -517,14 +524,14 @@ function content() {
   if (page === 'works')
     return `<section class="surface"><div class="table-scroll"><table class="table works-table"><thead class="bg-table-head"><tr><th>Название</th><th>Предмет</th><th>Создал</th><th>Параллель</th><th></th></tr></thead><tbody>${loadingWorks && !works.length ? '<tr><td colspan="5" class="loading-row">Загрузка работ...</td></tr>' : works.length ? works.map((work) => `<tr class="${state.selected?.id === work.id ? 'chosen' : ''}"><td class="name" title="${esc(work.title)}">${esc(work.title)}</td><td><span class="subject">${esc(work.subject_name || 'Не указан')}</span></td><td>${esc(work.creator_name || 'Не указан')}</td><td>${esc(work.parallel_name || 'Не указана')}</td><td class="actions-cell">${state.selected?.id === work.id ? button('Выбрана', '', 'selected', true) : button(state.selected ? 'Переключить' : 'Выбрать', 'select', '', busy || state.scanning || state.processing || Boolean(state.printing), `data-id="${work.id}"`)}</td></tr>`).join('') : '<tr><td colspan="5" class="loading-row">Нет доступных работ</td></tr>'}</tbody></table></div>${pagination(works.length, true)}</section>`;
   if (page === 'scanning')
-    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article data-stem="${esc(p.stem)}" class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span>Испорченных: ${state.scan.damaged || 0}</span>${state.scanning ? button('Остановить сканирование', 'stopScan', 'red') : ''}<span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : ''}</span><span class="scanner-name" title="${esc(scannerName())}">Сканер: ${esc(scannerName())}</span></footer></section>`;
+    return `<section class="surface scan-surface">${state.scan.recovery || state.scan.notice ? `<div class="notice">${esc(state.scan.recovery || state.scan.notice)}</div>` : ''}${state.scan.pages.length ? `<div class="scan-grid">${state.scan.pages.map((p) => `<article data-stem="${esc(p.stem)}" class="scan-card ${p.disputed ? 'disputed' : ''}"><div class="scan-image">${p.demo && !p.demoImage ? demoSheet() : `<img src="${p.demoImage || p.image}" alt="Бланк ${esc(p.code)}" loading="lazy" decoding="async">`}</div><div class="scan-code">${esc(p.code || 'Номер не прочитан')}</div></article>`).join('')}</div>` : `<div class="empty"><h2>Нет изображений</h2></div>`}<footer class="scan-footer"><span>Бланков: ${state.scan.pages.length}</span><span>Спорных: ${state.scan.disputes}</span><span>Испорченных: ${state.scan.damaged || 0}</span><span class="running">${state.scanning ? '<span class="spinner-border spinner-border-sm text-primary"></span> Сканирование' : state.processing ? 'Обработка материалов...' : ''}</span><span class="scanner-name" title="${esc(scannerName())}">Сканер: ${esc(scannerName())}</span></footer></section>`;
   if (page === 'printing')
     return `<section class="surface"><div class="table-scroll"><table class="table print-table"><thead class="bg-table-head"><tr><th>${state.groups.some((g) => g.kind === 'room') ? 'Аудитория' : 'Класс'}</th><th>Человек</th><th>Последняя печать</th><th>Напечатал</th><th>Рег</th><th>Доп</th><th>Мат</th><th>Всего</th><th></th></tr></thead><tbody>${
       state.groups.length
         ? state.groups
 
             .map((group) => {
-              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td title="${esc(group.printed_by || 'Не печатали')}">${esc(group.printed_by || 'Не печатали')}</td><td>${group.registration ?? 0}</td><td>${group.extra ?? 0}</td><td>${group.materials ?? 0}</td><td>${group.total ?? 0}</td><td class="actions-cell"><div class="row-actions">${button('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${button('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
+              return `<tr><td class="name">${esc(group.label)}</td><td>${group.people_count ?? 0}</td><td class="${group.last_printed_at ? '' : 'muted'}">${date(group.last_printed_at)}</td><td title="${esc(group.printed_by || 'Не печатали')}">${esc(group.printed_by || 'Не печатали')}</td><td>${group.registration ?? 0}</td><td>${group.extra ?? 0}</td><td>${group.materials ?? 0}</td><td>${group.total ?? 0}</td><td class="actions-cell"><div class="row-actions">${printButton('Скачать', 'download', 'white', Boolean(state.printing), `data-id="${group.id}"`)}${printButton('Печать', 'print', '', Boolean(state.printing) || group.status !== 'ready', `data-id="${group.id}"`)}</div></td></tr>`;
             })
             .join('')
         : '<tr><td colspan="9" class="loading-row">В этой работе нет комплектов</td></tr>'
@@ -666,6 +673,18 @@ async function loadWorks(append = false) {
   render();
   try {
     const result = await call('works', { offset: workOffset, recent: !append });
+    if (!append && worksRefreshed) {
+      let offset = result.next;
+      const refreshed = [...result.items];
+      while (offset !== null && offset !== undefined) {
+        const next = await call('works', { offset });
+        if (!next.items.length || next.next === offset) break;
+        refreshed.push(...next.items);
+        offset = next.next;
+      }
+      result.items = [...new Map(refreshed.map((work) => [work.id, work])).values()];
+      result.next = null;
+    }
     worksLoaded = true;
     worksAt = Date.now();
     works = append
@@ -715,6 +734,7 @@ async function handle(action, target) {
   }
   if (action === 'refresh-works' || action === 'refresh-protocol') {
     if (refreshing.has(action)) return;
+    if (action === 'refresh-works') worksRefreshed = true;
     refreshing.add(action);
     render();
     const cooldown = new Promise((resolve) => setTimeout(resolve, 2000));
