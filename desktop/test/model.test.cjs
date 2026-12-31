@@ -408,3 +408,39 @@ test('устройство сохраняет время подключения 
     await fs.rm(folder, { recursive: true, force: true });
   }
 });
+
+test('задание печати сохраняет исходное действие до завершения', async () => {
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Controller } = require('../controller.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'station-print-action-'));
+  try {
+    const controller = new Controller(folder, path.join(folder, 'downloads'), () => {});
+    controller.state.selected = { id: 'work', title: 'Работа' };
+    controller.state.groups = [{ id: 1 }];
+    controller.state.equipment.printer = { selected: 'test' };
+    controller.templates = { version: 'v' };
+    controller.request = async () => ({ template_version: 'v', pages: [{}, {}] });
+    controller.run = async (args) => args[0] === 'print' ? { job: 1 } : [{ id: 1, state: 9 }];
+    controller.protocol = async () => {};
+    controller.flushPrintEvents = async () => {};
+    for (const download of [false, true]) {
+      let release, entered;
+      const started = new Promise((resolve) => { entered = resolve; });
+      const waiting = new Promise((resolve) => { release = resolve; });
+      controller.compose = async () => { entered(); await waiting; return Buffer.from('%PDF-test'); };
+      const task = controller.print({ group: 1, download });
+      await started;
+      assert.equal(controller.state.printing.key, '1');
+      assert.equal(controller.state.printing.action, download ? 'download' : 'print');
+      assert.equal(controller.state.printing.download, download);
+      await assert.rejects(controller.print({ group: 1, download: !download }), /Дождитесь завершения печати/);
+      release();
+      await task;
+      assert.equal(controller.state.printing, null);
+    }
+  } finally {
+    await fs.rm(folder, { recursive: true, force: true });
+  }
+});

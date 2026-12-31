@@ -979,7 +979,7 @@ class Controller {
       throw new Error('Группа не найдена');
     const key =
       trial !== undefined ? 'trial-' + trial : extra === undefined ? String(group) : 'extra';
-    this.state.printing = { key, download, phase: 'preparing' };
+    this.state.printing = { key, download, action: download ? 'download' : 'print', phase: 'preparing' };
     this.printAbort = new AbortController();
     this.emit();
     const file = path.join(this.root, `print-${randomUUID()}.pdf`);

@@ -2376,8 +2376,6 @@ td.actions-cell > .btn {
 }
 .scan-card.disputed {
   border-color: var(--bs-danger);
-  outline: 1px solid var(--bs-danger);
-  outline-offset: -2px;
 }
 .scan-image {
   width: 250px;
@@ -3119,10 +3117,16 @@ body,
   width: 200px;
 }
 .extra-presets .btn-outline-primary {
-  --bs-btn-bg: #667187;
-  --bs-btn-border-color: #667187;
-  --bs-btn-hover-bg: #4f5b73;
-  --bs-btn-hover-border-color: #4f5b73;
+  color: #667187;
+  --bs-btn-color: #667187;
+  --bs-btn-hover-color: #667187;
+  --bs-btn-active-color: #667187;
+  --bs-btn-bg: #fff;
+  --bs-btn-border-color: #8a94a5;
+  --bs-btn-hover-bg: #f5f7fa;
+  --bs-btn-hover-border-color: #667187;
+  --bs-btn-active-bg: #edf1f6;
+  --bs-btn-active-border-color: #667187;
 }
 
 .modal-header { align-items: center; }
@@ -3138,3 +3142,10 @@ body,
 .row-actions .btn { width: 136px; min-width: 136px; --bs-btn-padding-x: 12px; }
 
 .print-table th:last-child, .trial-table th:last-child { width: 300px; }
+
+.station-dialog:not(.extra-dialog) .modal-header { padding-bottom: 18px; }
+.station-dialog .modal-body { padding: 0 28px 20px; }
+.station-dialog .modal-body .error:empty { display: none; }
+.station-dialog .modal-footer { padding: 0 28px 20px; }
+.extra-dialog .modal-body { padding: 20px; }
+.extra-dialog .modal-footer { padding: 0 20px 14px; border-top: 0; }

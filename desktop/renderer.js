@@ -56,8 +56,9 @@ const button = (text, action, style = '', disabled = false, extra = '') =>
 function printButton(text, action, style, disabled, extra) {
   const id = /data-id="(\d+)"/.exec(extra)?.[1];
   const key = action.startsWith('trial-') ? 'trial-' + id : id;
-  const downloading = action === 'download' || action === 'trial-download';
-  return state.printing?.key === key && state.printing.download === downloading
+  const activeAction = state.printing?.action || (state.printing?.download ? 'download' : 'print');
+  const expectedAction = action.replace(/^trial-/, '');
+  return Boolean(state.printing) && state.printing.key === key && activeAction === expectedAction
     ? button('Остановить', 'cancelPrint', 'red', false, extra)
     : button(text, action, style, disabled, extra);
 }
@@ -857,7 +858,7 @@ async function handle(action, target) {
       );
     return performPrint({ extra, download: true });
   }
-  if (action === 'confirmed-extra') return performPrint({ extra: Number(target.dataset.count) });
+  if (action === 'confirmed-extra') return performPrint({ extra: Number(target.dataset.count), download: false });
   if (action === 'download')
     return performPrint({ group: Number(target.dataset.id), download: true });
   if (action === 'print') {
@@ -869,7 +870,7 @@ async function handle(action, target) {
         button('Напечатать', 'confirmed-print', '', false, `data-id="${group.id}"`),
     );
   }
-  if (action === 'confirmed-print') return performPrint({ group: Number(target.dataset.id) });
+  if (action === 'confirmed-print') return performPrint({ group: Number(target.dataset.id), download: false });
   if (action === 'reset')
     return modal(
       'Сбросить сканирование',
